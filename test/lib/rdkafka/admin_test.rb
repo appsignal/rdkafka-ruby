@@ -1887,7 +1887,7 @@ describe Rdkafka::Admin do
           group = report.groups.find { |listed| listed[:group_id] == group_name }
 
           refute_nil(group)
-          refute(group[:is_simple_consumer_group])
+          assert_same(false, group[:is_simple_consumer_group])
           assert_kind_of(Integer, group[:state])
           assert_kind_of(String, group[:state_name])
         end
@@ -1919,7 +1919,7 @@ describe Rdkafka::Admin do
 
           assert_equal(group_name, group[:group_id])
           assert_nil(group[:error])
-          refute(group[:is_simple_consumer_group])
+          assert_same(false, group[:is_simple_consumer_group])
           assert_equal(Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_STATE_STABLE, group[:state])
           assert_equal("Stable", group[:state_name])
           assert_equal(Rdkafka::Bindings::RD_KAFKA_CONSUMER_GROUP_TYPE_CLASSIC, group[:type])
@@ -2065,7 +2065,7 @@ describe Rdkafka::Admin do
       assert_nil(topic[:error])
       assert_kind_of(String, topic[:topic_id])
       refute_empty(topic[:topic_id])
-      refute(topic[:is_internal])
+      assert_same(false, topic[:is_internal])
       assert_nil(topic[:authorized_operations])
       assert_equal([0, 1, 2], topic[:partitions].map { |partition| partition[:partition] })
       topic[:partitions].each do |partition|

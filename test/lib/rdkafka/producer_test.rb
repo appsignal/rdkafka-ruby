@@ -1032,13 +1032,14 @@ describe Rdkafka::Producer do
       before do
         @missing_topic = "missing-topic-for-negative-cache"
         ::Rdkafka::Producer.partition_count_cache = Rdkafka::Producer::PartitionCountCache.new
+      end
+
+      it "returns RD_KAFKA_PARTITION_UA" do
         # Force the metadata lookup to report the topic as missing regardless of broker
         # auto-create behavior, so we exercise the unknown_topic_or_part path deterministically
         # (code 3 == unknown_topic_or_part).
         ::Rdkafka::Metadata.stubs(:new).raises(Rdkafka::RdkafkaError.new(3))
-      end
 
-      it "returns RD_KAFKA_PARTITION_UA" do
         assert_equal(Rdkafka::Bindings::RD_KAFKA_PARTITION_UA, producer.partition_count(@missing_topic))
       end
 
@@ -1517,6 +1518,9 @@ describe Rdkafka::Producer do
     it "creates exactly one topic handle per topic and destroys each on close" do
       start = Queue.new
       errors = Queue.new
+
+      # Memoize the producer before the threads start: `@producer ||=` is not thread-safe.
+      producer
 
       threads = Array.new(16) do
         Thread.new do
