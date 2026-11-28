@@ -2,6 +2,5 @@
 
 source "https://rubygems.org"
 
-gemspec path: "../../.."
-
 gem "json", "2.13.0"
+gem "karafka-rdkafka", path: ENV.fetch("RDKAFKA_GEM_DIR")

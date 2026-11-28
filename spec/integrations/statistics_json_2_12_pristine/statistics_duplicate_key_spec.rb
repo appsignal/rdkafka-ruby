@@ -1,29 +1,26 @@
 # frozen_string_literal: true
 
 # This integration test verifies that statistics with a duplicate key (librdkafka can report two
-# brokers under one name) parse with the json version in the bundle, without a warning or an error.
+# brokers under one name) parse with json 2.12, before the `allow_duplicate_key` option (added in
+# 2.13.0), where the last duplicate wins without a warning.
 #
-# Run it with the targeted Gemfiles in spec/integrations/gemfiles to cover json before the
-# `allow_duplicate_key` option (2.12), json that warns on a duplicate key (2.13) and json that
-# raises on it (3.0), e.g.:
-#
-#   BUNDLE_GEMFILE=spec/integrations/gemfiles/json_3_0.gemfile bundle exec ruby \
-#     spec/integrations/statistics_json_duplicate_key_spec.rb
-#
-# Does not require a Kafka broker.
+# Runs with its own Gemfile from a copy of this directory, with RDKAFKA_GEM_DIR pointing at the
+# gem. Does not require a Kafka broker.
 #
 # Exit codes:
 # - 0: the statistics were parsed with the last duplicate winning, with nothing logged or warned
-# - 1: the statistics did not reach the callback, an error was logged or json warned
+# - 1: json is not 2.12.2, the statistics did not reach the callback, an error was logged or json
+#   warned
 
 require "rdkafka"
 require "stringio"
 
+JSON_VERSION = "2.12.2"
 JSON_STATS = '{"brokers":{"localhost:9093/bootstrap":{"nodeid":-1},' \
   '"localhost:9093/bootstrap":{"nodeid":-2}}}'
 EXPECTED = { "brokers" => { "localhost:9093/bootstrap" => { "nodeid" => -2 } } }.freeze
 
-puts "json #{JSON::VERSION}"
+exit(1) unless JSON::VERSION == JSON_VERSION
 
 log = StringIO.new
 Rdkafka::Config.logger = Logger.new(log)

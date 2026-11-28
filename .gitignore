@@ -18,4 +18,3 @@ ssl/
 # AI coding tool local config (should not be tracked)
 .claude/
 .codex/
-spec/integrations/gemfiles/*.lock
