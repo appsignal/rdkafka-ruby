@@ -226,6 +226,15 @@ jobs:
             bundle exec ruby "$file" || exit 1;
           done
 
+      - name: Run json version specific integration specs (compiled flow)
+        continue-on-error: ${{ matrix.continue-on-error || false }}
+        run: |
+          for gemfile in $(ls spec/integrations/gemfiles/*.gemfile); do
+            echo "Running statistics_json_duplicate_key_spec.rb with $gemfile and Ruby ${{ matrix.ruby }}";
+            BUNDLE_GEMFILE="$gemfile" bundle install || exit 1;
+            BUNDLE_GEMFILE="$gemfile" bundle exec ruby spec/integrations/statistics_json_duplicate_key_spec.rb || exit 1;
+          done
+
   specs_precompiled:
     timeout-minutes: 60
     needs: build_precompiled
