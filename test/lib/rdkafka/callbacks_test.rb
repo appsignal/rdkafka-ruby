@@ -385,7 +385,7 @@ describe Rdkafka::Callbacks do
 
         stub_event(Rdkafka::Bindings::RD_KAFKA_EVENT_DESCRIBEACLS_RESULT, @handle.to_ptr)
         Rdkafka::Bindings.stubs(
-          rd_kafka_event_error: error_code(:transport),
+          rd_kafka_event_error: error_code_transport,
           rd_kafka_event_error_string: FFI::MemoryPointer.from_string("Local: Broker transport failure")
         )
       end
@@ -398,7 +398,7 @@ describe Rdkafka::Callbacks do
         described_class.call(nil, @event_ptr, nil)
 
         refute_predicate(@handle, :pending?)
-        assert_equal(error_code(:transport), @handle[:response])
+        assert_equal(error_code_transport, @handle[:response])
         assert_equal("Local: Broker transport failure", @handle.broker_message)
         assert_kind_of(Rdkafka::Admin::DescribeAclReport, @handle.result)
         assert_empty(@handle.result.acls)

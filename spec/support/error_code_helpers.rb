@@ -1,21 +1,17 @@
 # frozen_string_literal: true
 
-# Resolves librdkafka error names to their codes, so tests name the error they use.
+# Defines one `error_code_<name>` method per librdkafka error, so tests name the error they use.
+# The name is the one `Rdkafka::RdkafkaError#code` reports, for example `error_code_transport`
+# or `error_code_topic_authorization_failed`. Code 0 has no name in `Admin.describe_errors`:
+# use `Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR` for it.
 module ErrorCodeHelpers
   extend self
 
-  # librdkafka error codes by the name `Rdkafka::RdkafkaError#code` reports for them. Code 0 has no
-  # name in `Admin.describe_errors`: use `Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR` for it.
-  CODES = Rdkafka::Admin.describe_errors.each_value.with_object({}) do |error, codes|
+  Rdkafka::Admin.describe_errors.each_value do |error|
     next if error[:name].empty?
 
-    codes[error[:name].downcase.delete_prefix("_").to_sym] = error[:code]
-  end.freeze
+    code = error[:code]
 
-  # @param name [Symbol] error name, for example `:transport` or `:topic_authorization_failed`
-  # @return [Integer] the librdkafka error code
-  # @raise [KeyError] if librdkafka has no error with this name
-  def error_code(name)
-    CODES.fetch(name)
+    define_method(:"error_code_#{error[:name].downcase.delete_prefix("_")}") { code }
   end
 end

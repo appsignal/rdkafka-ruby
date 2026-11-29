@@ -105,7 +105,7 @@ describe Rdkafka::Metadata do
 
   context "when a non-zero error code is returned" do
     before do
-      Rdkafka::Bindings.stubs(:rd_kafka_metadata).returns(error_code(:unsupported_feature))
+      Rdkafka::Bindings.stubs(:rd_kafka_metadata).returns(error_code_unsupported_feature)
     end
 
     it "creating the instance raises an exception" do
@@ -170,7 +170,7 @@ describe Rdkafka::Metadata do
     it "destroys every attempt's native topic handle and metadata struct, not just the last" do
       # leader_not_available is retried and surfaces from the parse step, which only runs after
       # rd_kafka_metadata has already allocated the struct.
-      err_meta, _err_topic = build_metadata_with_topic_error(error_code(:leader_not_available))
+      err_meta, _err_topic = build_metadata_with_topic_error(error_code_leader_not_available)
       ok_meta = FFI::MemoryPointer.new(Rdkafka::Metadata::Metadata.size) # zeroed => empty success
 
       # First two attempts return the erroring struct, the third succeeds.
