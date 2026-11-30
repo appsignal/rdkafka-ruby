@@ -17,7 +17,7 @@ describe Rdkafka::Admin::DescribeAclHandle do
     end
   end
 
-  def build_handle(pending_handle)
+  let(:handle) do
     error_buffer = FFI::MemoryPointer.from_string(" " * 256)
     describe_acl_ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
       resource_type,
@@ -48,7 +48,7 @@ describe Rdkafka::Admin::DescribeAclHandle do
   end
 
   describe "#wait" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     it "waits until the timeout and then raise an error" do
       error = assert_raises(Rdkafka::Admin::DescribeAclHandle::WaitTimeoutError) do
@@ -59,7 +59,7 @@ describe Rdkafka::Admin::DescribeAclHandle do
     end
 
     context "when not pending anymore and no error" do
-      let(:handle) { build_handle(false) }
+      let(:pending_handle) { false }
 
       it "returns a describe acl report" do
         report = handle.wait
@@ -76,7 +76,7 @@ describe Rdkafka::Admin::DescribeAclHandle do
   end
 
   describe "#raise_error" do
-    let(:handle) { build_handle(false) }
+    let(:pending_handle) { false }
 
     it "raises the appropriate error" do
       error = assert_raises(Rdkafka::RdkafkaError) { handle.raise_error }

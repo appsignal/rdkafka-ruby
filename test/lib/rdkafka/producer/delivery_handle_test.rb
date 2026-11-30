@@ -3,7 +3,7 @@
 describe Rdkafka::Producer::DeliveryHandle do
   let(:response) { 0 }
 
-  def build_handle(pending_handle)
+  let(:handle) do
     described_class.new.tap do |handle|
       handle[:pending] = pending_handle
       handle[:response] = response
@@ -14,7 +14,7 @@ describe Rdkafka::Producer::DeliveryHandle do
   end
 
   describe "#wait" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     it "waits until the timeout and then raise an error" do
       error = assert_raises(Rdkafka::Producer::DeliveryHandle::WaitTimeoutError) do
@@ -25,7 +25,7 @@ describe Rdkafka::Producer::DeliveryHandle do
     end
 
     context "when not pending anymore and no error" do
-      let(:handle) { build_handle(false) }
+      let(:pending_handle) { false }
 
       it "returns a delivery report" do
         report = handle.wait
@@ -47,7 +47,7 @@ describe Rdkafka::Producer::DeliveryHandle do
 
   describe "#create_result" do
     context "when response is 0" do
-      let(:handle) { build_handle(false) }
+      let(:pending_handle) { false }
 
       it "has no error" do
         assert_nil(handle.create_result.error)
@@ -56,7 +56,7 @@ describe Rdkafka::Producer::DeliveryHandle do
 
     context "when response is not 0" do
       let(:response) { 1 }
-      let(:handle) { build_handle(false) }
+      let(:pending_handle) { false }
 
       it "has an error matching the response" do
         assert_equal(Rdkafka::RdkafkaError.new(response), handle.create_result.error)
@@ -64,12 +64,12 @@ describe Rdkafka::Producer::DeliveryHandle do
     end
 
     context "when the delivery callback set status, latency and broker id" do
-      let(:handle) do
-        build_handle(false).tap do |handle|
-          handle[:status] = Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_PERSISTED
-          handle[:latency] = 2_000
-          handle[:broker_id] = 1
-        end
+      let(:pending_handle) { false }
+
+      before do
+        handle[:status] = Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_PERSISTED
+        handle[:latency] = 2_000
+        handle[:broker_id] = 1
       end
 
       it "passes them to the report" do

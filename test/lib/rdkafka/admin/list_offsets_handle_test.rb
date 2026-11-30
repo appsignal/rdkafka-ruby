@@ -3,7 +3,7 @@
 describe Rdkafka::Admin::ListOffsetsHandle do
   let(:response) { Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR }
 
-  def build_handle(pending_handle)
+  let(:handle) do
     described_class.new.tap do |handle|
       handle[:pending] = pending_handle
       handle[:response] = response
@@ -16,7 +16,7 @@ describe Rdkafka::Admin::ListOffsetsHandle do
   end
 
   describe "#wait" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     it "waits until the timeout and then raises an error" do
       error = assert_raises(Rdkafka::Admin::ListOffsetsHandle::WaitTimeoutError) do
@@ -27,7 +27,7 @@ describe Rdkafka::Admin::ListOffsetsHandle do
     end
 
     context "when not pending anymore and no error" do
-      let(:handle) { build_handle(false) }
+      let(:pending_handle) { false }
 
       it "returns a list offsets report" do
         report = handle.wait
@@ -45,7 +45,7 @@ describe Rdkafka::Admin::ListOffsetsHandle do
   end
 
   describe "#raise_error" do
-    let(:handle) { build_handle(false) }
+    let(:pending_handle) { false }
 
     it "raises the appropriate error" do
       error = assert_raises(Rdkafka::RdkafkaError) { handle.raise_error }

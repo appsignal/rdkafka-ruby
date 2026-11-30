@@ -4,7 +4,7 @@ describe Rdkafka::Admin::CreateTopicHandle do
   let(:response) { 0 }
   let(:topic_name) { TestTopics.unique }
 
-  def build_handle(pending_handle)
+  let(:handle) do
     described_class.new.tap do |handle|
       handle[:pending] = pending_handle
       handle[:response] = response
@@ -16,7 +16,7 @@ describe Rdkafka::Admin::CreateTopicHandle do
   end
 
   describe "#wait" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     it "waits until the timeout and then raise an error" do
       error = assert_raises(Rdkafka::Admin::CreateTopicHandle::WaitTimeoutError) do
@@ -27,7 +27,7 @@ describe Rdkafka::Admin::CreateTopicHandle do
     end
 
     context "when not pending anymore and no error" do
-      let(:handle) { build_handle(false) }
+      let(:pending_handle) { false }
 
       it "returns a create topic report" do
         report = handle.wait
@@ -46,7 +46,7 @@ describe Rdkafka::Admin::CreateTopicHandle do
   end
 
   describe "#raise_error" do
-    let(:handle) { build_handle(false) }
+    let(:pending_handle) { false }
 
     it "raises the appropriate error" do
       error = assert_raises(Rdkafka::RdkafkaError) { handle.raise_error }

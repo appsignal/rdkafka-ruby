@@ -9,7 +9,6 @@ describe Rdkafka::Admin::DeleteAclReport do
   let(:operation) { Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ }
   let(:permission_type) { Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW }
   let(:delete_acl_ptr) { FFI::Pointer::NULL }
-  let(:report) { build_report }
 
   after do
     if delete_acl_ptr != FFI::Pointer::NULL
@@ -17,7 +16,7 @@ describe Rdkafka::Admin::DeleteAclReport do
     end
   end
 
-  def build_report
+  let(:report) do
     error_buffer = FFI::MemoryPointer.from_string(" " * 256)
     delete_acl_ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
       resource_type,
