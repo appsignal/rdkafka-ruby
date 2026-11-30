@@ -7,85 +7,39 @@ describe Rdkafka::Admin do
   # shared registry-empty check lives in the global hook in test_helper.
   after { admin.close }
 
-  def config
-    @config ||= rdkafka_config
-  end
-
-  def topic_name
-    @topic_name ||= TestTopics.unique
-  end
-
-  def topic_partition_count
-    3
-  end
-
-  def topic_replication_factor
-    1
-  end
-
-  def topic_config
-    { "cleanup.policy" => "compact", "min.cleanable.dirty.ratio" => 0.8 }
-  end
-
-  def invalid_topic_config
-    { "cleeeeenup.policee" => "campact" }
-  end
-
-  def group_name
-    @group_name ||= TestTopics.unique
-  end
-
-  def resource_name
-    @resource_name ||= TestTopics.unique
-  end
-
-  def resource_type
-    Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC
-  end
-
-  def resource_pattern_type
-    Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL
-  end
-
-  def principal
-    "User:anonymous"
-  end
-
-  def host
-    "*"
-  end
-
-  def operation
-    Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ
-  end
-
-  def permission_type
-    Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW
-  end
-
-  def admin
-    @admin ||= config.admin
-  end
+  let(:config) { rdkafka_config }
+  let(:topic_name) { TestTopics.unique }
+  let(:topic_partition_count) { 3 }
+  let(:topic_replication_factor) { 1 }
+  let(:topic_config) { { "cleanup.policy" => "compact", "min.cleanable.dirty.ratio" => 0.8 } }
+  let(:invalid_topic_config) { { "cleeeeenup.policee" => "campact" } }
+  let(:group_name) { TestTopics.unique }
+  let(:resource_name) { TestTopics.unique }
+  let(:resource_type) { Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC }
+  let(:resource_pattern_type) { Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL }
+  let(:principal) { "User:anonymous" }
+  let(:host) { "*" }
+  let(:operation) { Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ }
+  let(:permission_type) { Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW }
+  let(:admin) { config.admin }
 
   # The broker advertises 127.0.0.1 on the port of the listener the tests bootstrap through (9092
   # plaintext, 9093 SSL). The rack is read from the broker's own config, as the compose brokers set
   # `rack-1` and the macOS CI broker sets none.
-  def broker_node
+  let(:broker_node) do
     port = Integer(rdkafka_base_config[:"bootstrap.servers"].split(":").last)
 
     { id: 1, host: "127.0.0.1", port: port, rack: broker_rack }
   end
 
-  def broker_rack
-    @broker_rack ||= begin
-      resource = admin
-        .describe_configs([{ resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_BROKER, resource_name: "1" }])
-        .wait(max_wait_timeout_ms: 15_000)
-        .resources
-        .first
+  let(:broker_rack) do
+    resource = admin
+      .describe_configs([{ resource_type: Rdkafka::Bindings::RD_KAFKA_RESOURCE_BROKER, resource_name: "1" }])
+      .wait(max_wait_timeout_ms: 15_000)
+      .resources
+      .first
 
-      resource.configs.find { |config| config.name == "broker.rack" }&.value
-    end
+    resource.configs.find { |config| config.name == "broker.rack" }&.value
   end
 
   describe "#describe_errors" do
@@ -108,17 +62,15 @@ describe Rdkafka::Admin do
   end
 
   describe "#close with unresolved operations" do
-    def wait_ms
-      2_000
-    end
+    let(:wait_ms) { 2_000 }
 
-    def offsets
+    let(:offsets) do
       Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
         list.add_topic_and_partitions_with_offsets(topic_name, 0 => 1)
       end
     end
 
-    def acl
+    let(:acl) do
       {
         resource_type: resource_type,
         resource_name: resource_name,
@@ -216,9 +168,7 @@ describe Rdkafka::Admin do
   end
 
   describe "admin without auto-start" do
-    def admin
-      @admin ||= config.admin(native_kafka_auto_start: false)
-    end
+    let(:admin) { config.admin(native_kafka_auto_start: false) }
 
     it "expect to be able to start it later and close" do
       admin.start
@@ -235,9 +185,7 @@ describe Rdkafka::Admin do
       describe "with an invalid topic name" do
         # https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/common/internals/Topic.java#L29
         # public static final String LEGAL_CHARS = "[a-zA-Z0-9._-]";
-        def topic_name
-          "[!@#]"
-        end
+        let(:topic_name) { "[!@#]" }
 
         it "raises an exception" do
           create_topic_handle = admin.create_topic(topic_name, topic_partition_count, topic_replication_factor)
@@ -250,9 +198,7 @@ describe Rdkafka::Admin do
       end
 
       describe "with the name of a topic that already exists" do
-        def topic_name
-          @topic_name ||= TestTopics.create
-        end
+        let(:topic_name) { TestTopics.create }
 
         it "raises an exception" do
           create_topic_handle = admin.create_topic(topic_name, topic_partition_count, topic_replication_factor)
@@ -265,9 +211,7 @@ describe Rdkafka::Admin do
       end
 
       describe "with an invalid partition count" do
-        def topic_partition_count
-          -999
-        end
+        let(:topic_partition_count) { -999 }
 
         it "raises an exception" do
           error = assert_raises(Rdkafka::Config::ConfigError) do
@@ -278,9 +222,7 @@ describe Rdkafka::Admin do
       end
 
       describe "with an invalid replication factor" do
-        def topic_replication_factor
-          -2
-        end
+        let(:topic_replication_factor) { -2 }
 
         it "raises an exception" do
           error = assert_raises(Rdkafka::Config::ConfigError) do
@@ -338,8 +280,8 @@ describe Rdkafka::Admin do
     end
 
     context "when the topic config is given as a hash without braces" do
-      def configs
-        @configs ||= admin
+      let(:configs) do
+        admin
           .describe_configs([{ resource_type: 2, resource_name: topic_name }])
           .wait(max_wait_timeout_ms: 15_000)
           .resources
@@ -348,9 +290,7 @@ describe Rdkafka::Admin do
           .to_h { |config| [config.name, config.value] }
       end
 
-      def cleanup_policy
-        configs.fetch("cleanup.policy")
-      end
+      let(:cleanup_policy) { configs.fetch("cleanup.policy") }
 
       it "creates the topic with that config" do
         admin.create_topic(topic_name, 1, 1, "cleanup.policy" => "compact").wait(max_wait_timeout_ms: 15_000)
@@ -439,9 +379,7 @@ describe Rdkafka::Admin do
   describe "admin request timeout" do
     after { unreachable_admin.close }
 
-    def unreachable_admin
-      @unreachable_admin ||= Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:65010").admin
-    end
+    let(:unreachable_admin) { Rdkafka::Config.new("bootstrap.servers": "127.0.0.1:65010").admin }
 
     it "fails the request after request_timeout_ms instead of socket.timeout.ms" do
       handle = unreachable_admin.create_topic("request-timeout-topic", 1, 1, request_timeout_ms: 1_000)
@@ -460,8 +398,8 @@ describe Rdkafka::Admin do
     # When the brokers are unreachable, librdkafka fails the whole admin operation and delivers
     # a result event with the error set and an empty results array. The handle must resolve with
     # the real error instead of the callback crashing and wait blocking until WaitTimeoutError.
-    def unreachable_admin
-      @unreachable_admin ||= Rdkafka::Config.new(
+    let(:unreachable_admin) do
+      Rdkafka::Config.new(
         "bootstrap.servers": "127.0.0.1:65010",
         "socket.timeout.ms": 1_000
       ).admin
@@ -512,14 +450,10 @@ describe Rdkafka::Admin do
       admin.create_topic(topic_name, 2, 1).wait
     end
 
-    def resources_results
-      admin.describe_configs(resources).wait.resources
-    end
+    let(:resources_results) { admin.describe_configs(resources).wait.resources }
 
     context "when describing config of an existing topic" do
-      def resources
-        [{ resource_type: 2, resource_name: topic_name }]
-      end
+      let(:resources) { [{ resource_type: 2, resource_name: topic_name }] }
 
       it "describes the topic config" do
         results = resources_results
@@ -543,9 +477,7 @@ describe Rdkafka::Admin do
     end
 
     context "when describing config of a non-existing topic" do
-      def resources
-        [{ resource_type: 2, resource_name: SecureRandom.uuid }]
-      end
+      let(:resources) { [{ resource_type: 2, resource_name: SecureRandom.uuid }] }
 
       it "expect to raise error" do
         error = assert_raises(Rdkafka::RdkafkaError) { resources_results }
@@ -637,7 +569,7 @@ describe Rdkafka::Admin do
     end
 
     context "when describing both existing and non-existing topics" do
-      def resources
+      let(:resources) do
         [
           { resource_type: 2, resource_name: topic_name },
           { resource_type: 2, resource_name: SecureRandom.uuid }
@@ -651,7 +583,7 @@ describe Rdkafka::Admin do
     end
 
     context "when describing multiple existing topics" do
-      def resources
+      let(:resources) do
         [
           { resource_type: 2, resource_name: TestTopics.example_topic },
           { resource_type: 2, resource_name: topic_name }
@@ -670,9 +602,7 @@ describe Rdkafka::Admin do
     end
 
     context "when trying to describe invalid resource type" do
-      def resources
-        [{ resource_type: 0, resource_name: SecureRandom.uuid }]
-      end
+      let(:resources) { [{ resource_type: 0, resource_name: SecureRandom.uuid }] }
 
       it "expect to raise error" do
         error = assert_raises(Rdkafka::RdkafkaError) { resources_results }
@@ -681,9 +611,7 @@ describe Rdkafka::Admin do
     end
 
     context "when trying to describe invalid broker" do
-      def resources
-        [{ resource_type: 4, resource_name: "non-existing" }]
-      end
+      let(:resources) { [{ resource_type: 4, resource_name: "non-existing" }] }
 
       it "expect to raise error" do
         error = assert_raises(Rdkafka::RdkafkaError) { resources_results }
@@ -692,9 +620,7 @@ describe Rdkafka::Admin do
     end
 
     context "when trying to describe valid broker" do
-      def resources
-        [{ resource_type: 4, resource_name: "1" }]
-      end
+      let(:resources) { [{ resource_type: 4, resource_name: "1" }] }
 
       it "describes the broker config" do
         results = resources_results
@@ -712,7 +638,7 @@ describe Rdkafka::Admin do
     end
 
     context "when describing valid broker with topics in one request" do
-      def resources
+      let(:resources) do
         [
           { resource_type: 4, resource_name: "1" },
           { resource_type: 2, resource_name: topic_name }
@@ -746,9 +672,7 @@ describe Rdkafka::Admin do
       admin.create_topic(topic_name, 2, 1).wait
     end
 
-    def resources_results
-      admin.incremental_alter_configs(resources_with_configs).wait.resources
-    end
+    let(:resources_results) { admin.incremental_alter_configs(resources_with_configs).wait.resources }
 
     def topic_resources_with(name, value, op_type)
       [
@@ -838,7 +762,7 @@ describe Rdkafka::Admin do
     context "when altering one topic with one valid config via set" do
       before { @target_retention = rand(86400002..86410001).to_s }
 
-      def resources_with_configs
+      let(:resources_with_configs) do
         topic_resources_with("delete.retention.ms", @target_retention, 0)
       end
 
@@ -863,7 +787,7 @@ describe Rdkafka::Admin do
     context "when altering one topic with one valid config via delete" do
       before { @target_retention = rand(8640002..8650001).to_s }
 
-      def resources_with_configs
+      let(:resources_with_configs) do
         topic_resources_with("delete.retention.ms", @target_retention, 1)
       end
 
@@ -886,13 +810,8 @@ describe Rdkafka::Admin do
     end
 
     context "when altering one topic with one valid config via append" do
-      def target_policy
-        "compact"
-      end
-
-      def resources_with_configs
-        topic_resources_with("cleanup.policy", target_policy, 2)
-      end
+      let(:target_policy) { "compact" }
+      let(:resources_with_configs) { topic_resources_with("cleanup.policy", target_policy, 2) }
 
       it "appends to the config" do
         results = resources_results
@@ -913,13 +832,8 @@ describe Rdkafka::Admin do
     end
 
     context "when altering one topic with one valid config via subtrack" do
-      def target_policy
-        "delete"
-      end
-
-      def resources_with_configs
-        topic_resources_with("cleanup.policy", target_policy, 3)
-      end
+      let(:target_policy) { "delete" }
+      let(:resources_with_configs) { topic_resources_with("cleanup.policy", target_policy, 3) }
 
       it "subtracts from the config" do
         results = resources_results
@@ -940,9 +854,7 @@ describe Rdkafka::Admin do
     end
 
     context "when altering one topic with invalid config" do
-      def resources_with_configs
-        topic_resources_with("delete.retention.ms", "-10", 0)
-      end
+      let(:resources_with_configs) { topic_resources_with("delete.retention.ms", "-10", 0) }
 
       it "expect to raise error" do
         error = assert_raises(Rdkafka::RdkafkaError) { resources_results }
@@ -951,9 +863,7 @@ describe Rdkafka::Admin do
     end
 
     context "when a config entry is rejected locally (invalid op_type)" do
-      def resources_with_configs
-        topic_resources_with("delete.retention.ms", "1000", 99)
-      end
+      let(:resources_with_configs) { topic_resources_with("delete.retention.ms", "1000", 99) }
 
       it "raises instead of silently dropping the entry and reporting success" do
         # rd_kafka_ConfigResource_add_incremental_config rejects the invalid op_type before the
@@ -1121,9 +1031,7 @@ describe Rdkafka::Admin do
       # https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/common/internals/Topic.java#L29
       # public static final String LEGAL_CHARS = "[a-zA-Z0-9._-]";
       describe "with an invalid topic name" do
-        def topic_name
-          "[!@#]"
-        end
+        let(:topic_name) { "[!@#]" }
 
         it "raises an exception" do
           delete_topic_handle = admin.delete_topic(topic_name)
@@ -1242,9 +1150,7 @@ describe Rdkafka::Admin do
       delete_topic_handle.wait(max_wait_timeout_ms: 15_000)
     end
 
-    def non_existing_resource_name
-      @non_existing_resource_name ||= TestTopics.unique
-    end
+    let(:non_existing_resource_name) { TestTopics.unique }
 
     describe "#create_acl" do
       it "create acl for a topic that does not exist" do
@@ -1385,37 +1291,18 @@ describe Rdkafka::Admin do
       # Ignore cleanup errors
     end
 
-    def transactional_id_resource_name
-      @transactional_id_resource_name ||= TestTopics.unique
-    end
+    let(:transactional_id_resource_name) { TestTopics.unique }
+    let(:non_existing_transactional_id) { TestTopics.unique }
+    let(:transactional_id_resource_type) { Rdkafka::Bindings::RD_KAFKA_RESOURCE_TRANSACTIONAL_ID }
 
-    def non_existing_transactional_id
-      @non_existing_transactional_id ||= TestTopics.unique
-    end
-
-    def transactional_id_resource_type
-      Rdkafka::Bindings::RD_KAFKA_RESOURCE_TRANSACTIONAL_ID
-    end
-
-    def transactional_id_resource_pattern_type
+    let(:transactional_id_resource_pattern_type) do
       Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL
     end
 
-    def transactional_id_principal
-      "User:test-user"
-    end
-
-    def transactional_id_host
-      "*"
-    end
-
-    def transactional_id_operation
-      Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_WRITE
-    end
-
-    def transactional_id_permission_type
-      Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW
-    end
+    let(:transactional_id_principal) { "User:test-user" }
+    let(:transactional_id_host) { "*" }
+    let(:transactional_id_operation) { Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_WRITE }
+    let(:transactional_id_permission_type) { Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW }
 
     describe "#create_acl" do
       it "creates acl for a transactional_id" do
@@ -1622,32 +1509,24 @@ describe Rdkafka::Admin do
 
       after { producer.close }
 
-      def consumer_config
-        @consumer_config ||= rdkafka_consumer_config("group.id": group_name)
-      end
-
-      def producer
-        @producer ||= rdkafka_producer_config.producer
-      end
-
-      def consumer
-        @consumer ||= consumer_config.consumer
-      end
+      let(:consumer_config) { rdkafka_consumer_config("group.id": group_name) }
+      let(:producer) { rdkafka_producer_config.producer }
+      let(:consumer) { consumer_config.consumer }
 
       # Seeded offset and target offset differ, so the alter has an observable effect
-      def seed_tpl
+      let(:seed_tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
           list.add_topic_and_partitions_with_offsets(topic_name, 0 => 1)
         end
       end
 
-      def tpl
+      let(:tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
           list.add_topic_and_partitions_with_offsets(topic_name, 0 => 4)
         end
       end
 
-      def query_tpl
+      let(:query_tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [0]) }
       end
 
@@ -1717,31 +1596,23 @@ describe Rdkafka::Admin do
 
       after { producer.close }
 
-      def consumer_config
-        @consumer_config ||= rdkafka_consumer_config("group.id": group_name)
-      end
-
-      def producer
-        @producer ||= rdkafka_producer_config.producer
-      end
-
-      def consumer
-        @consumer ||= consumer_config.consumer
-      end
+      let(:consumer_config) { rdkafka_consumer_config("group.id": group_name) }
+      let(:producer) { rdkafka_producer_config.producer }
+      let(:consumer) { consumer_config.consumer }
 
       # Deletes partition 0 only; partition 1 is seeded too so "only" is actually tested
-      def tpl
+      let(:tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [0]) }
       end
 
       # The list above deletes by partition and carries no offsets, so seeding needs its own
-      def seed_tpl
+      let(:seed_tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap do |list|
           list.add_topic_and_partitions_with_offsets(topic_name, 0 => 3, 1 => 5)
         end
       end
 
-      def query_tpl
+      let(:query_tpl) do
         Rdkafka::Consumer::TopicPartitionList.new.tap { |list| list.add_topic(topic_name, [0, 1]) }
       end
 
@@ -1798,17 +1669,9 @@ describe Rdkafka::Admin do
           consumer.close
         end
 
-        def consumer_config
-          @consumer_config ||= rdkafka_consumer_config("group.id": group_name)
-        end
-
-        def producer
-          @producer ||= rdkafka_producer_config.producer
-        end
-
-        def consumer
-          @consumer ||= consumer_config.consumer
-        end
+        let(:consumer_config) { rdkafka_consumer_config("group.id": group_name) }
+        let(:producer) { rdkafka_producer_config.producer }
+        let(:consumer) { consumer_config.consumer }
 
         it "deletes the group" do
           delete_group_handle = admin.delete_group(group_name)
@@ -1866,17 +1729,9 @@ describe Rdkafka::Admin do
           consumer.close
         end
 
-        def consumer_config
-          @consumer_config ||= rdkafka_consumer_config("group.id": group_name)
-        end
-
-        def producer
-          @producer ||= rdkafka_producer_config.producer
-        end
-
-        def consumer
-          @consumer ||= consumer_config.consumer
-        end
+        let(:consumer_config) { rdkafka_consumer_config("group.id": group_name) }
+        let(:producer) { rdkafka_producer_config.producer }
+        let(:consumer) { consumer_config.consumer }
 
         it "returns the cluster-wide consumer group in the listing" do
           report = admin.list_consumer_groups.wait(max_wait_timeout_ms: 30_000)
@@ -1905,8 +1760,8 @@ describe Rdkafka::Admin do
 
         after { consumer.close }
 
-        def consumer
-          @consumer ||= rdkafka_consumer_config("group.id": group_name, "client.id": "describe-spec").consumer
+        let(:consumer) do
+          rdkafka_consumer_config("group.id": group_name, "client.id": "describe-spec").consumer
         end
 
         it "returns the group state, coordinator and members with their assignment" do
@@ -1960,8 +1815,8 @@ describe Rdkafka::Admin do
 
         after { consumer.close }
 
-        def consumer
-          @consumer ||= rdkafka_consumer_config("group.id": group_name, "group.protocol": "consumer").consumer
+        let(:consumer) do
+          rdkafka_consumer_config("group.id": group_name, "group.protocol": "consumer").consumer
         end
 
         it "returns the group type and the member target assignment" do
@@ -2117,13 +1972,8 @@ describe Rdkafka::Admin do
       consumer.close
     end
 
-    def producer
-      @producer ||= rdkafka_producer_config.producer
-    end
-
-    def consumer
-      @consumer ||= rdkafka_consumer_config.consumer
-    end
+    let(:producer) { rdkafka_producer_config.producer }
+    let(:consumer) { rdkafka_consumer_config.consumer }
 
     it "deletes messages before the given offset and reports the new low watermark" do
       report = admin.delete_records(
@@ -2370,9 +2220,7 @@ describe Rdkafka::Admin do
   end
 
   describe "file descriptor access for fiber scheduler integration" do
-    def admin
-      @admin ||= config.admin(run_polling_thread: false)
-    end
+    let(:admin) { config.admin(run_polling_thread: false) }
 
     it "enables IO events on admin queue" do
       signal_r, signal_w = IO.pipe

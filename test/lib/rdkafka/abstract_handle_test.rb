@@ -47,13 +47,13 @@ describe Rdkafka::AbstractHandle do
   end
 
   describe ".register and .remove" do
-    before { @handle = build_handle(true) }
+    let(:handle) { build_handle(true) }
 
     it "registers and remove a delivery handle" do
-      described_class.register(@handle)
-      removed = described_class.remove(@handle.to_ptr.address)
+      described_class.register(handle)
+      removed = described_class.remove(handle.to_ptr.address)
 
-      assert_equal(@handle, removed)
+      assert_equal(handle, removed)
       assert_empty(Rdkafka::AbstractHandle::REGISTRY)
     end
 
@@ -80,27 +80,27 @@ describe Rdkafka::AbstractHandle do
   end
 
   describe ".registered?" do
-    before { @handle = build_handle(true) }
+    let(:handle) { build_handle(true) }
 
     it "is true only while the handle is registered" do
-      refute(described_class.registered?(@handle))
+      refute(described_class.registered?(handle))
 
-      described_class.register(@handle)
+      described_class.register(handle)
 
-      assert(described_class.registered?(@handle))
+      assert(described_class.registered?(handle))
 
-      described_class.remove(@handle.to_ptr.address)
+      described_class.remove(handle.to_ptr.address)
 
-      refute(described_class.registered?(@handle))
+      refute(described_class.registered?(handle))
     end
 
     it "is false for another handle registered at the same address" do
-      other = TestHandle.new(@handle.to_ptr)
+      other = TestHandle.new(handle.to_ptr)
       described_class.register(other)
 
-      refute(described_class.registered?(@handle))
+      refute(described_class.registered?(handle))
     ensure
-      described_class.remove(@handle.to_ptr.address)
+      described_class.remove(handle.to_ptr.address)
     end
   end
 
@@ -133,16 +133,16 @@ describe Rdkafka::AbstractHandle do
 
     context "when pending_handle false" do
       context "without error" do
-        before { @handle = build_handle(false, result: 1) }
+        let(:handle) { build_handle(false, result: 1) }
 
         it "returns a result" do
-          wait_result = @handle.wait
+          wait_result = handle.wait
 
           assert_equal(1, wait_result)
         end
 
         it "waits without a timeout" do
-          wait_result = @handle.wait(max_wait_timeout_ms: nil)
+          wait_result = handle.wait(max_wait_timeout_ms: nil)
 
           assert_equal(1, wait_result)
         end
@@ -159,27 +159,27 @@ describe Rdkafka::AbstractHandle do
       end
 
       context "backwards compatibility with max_wait_timeout (seconds)" do
-        before { @handle = build_handle(false, result: 42) }
+        let(:handle) { build_handle(false, result: 42) }
 
         it "works with max_wait_timeout (emits deprecation warning to stderr)" do
           # Note: Deprecation warning is emitted but not tested here due to stderr capture complexity
-          wait_result = @handle.wait(max_wait_timeout: 5)
+          wait_result = handle.wait(max_wait_timeout: 5)
 
           assert_equal(42, wait_result)
         end
 
         it "works with max_wait_timeout set to nil (wait forever)" do
-          wait_result = @handle.wait(max_wait_timeout: nil)
+          wait_result = handle.wait(max_wait_timeout: nil)
 
           assert_equal(42, wait_result)
         end
 
         it "properlies convert seconds to milliseconds" do
           # Using a very short timeout to verify conversion
-          @handle[:pending] = true
+          handle[:pending] = true
 
           error = assert_raises(Rdkafka::AbstractHandle::WaitTimeoutError) do
-            @handle.wait(max_wait_timeout: 0.1)
+            handle.wait(max_wait_timeout: 0.1)
           end
 
           assert_match(/100 ms/, error.message)
@@ -187,17 +187,17 @@ describe Rdkafka::AbstractHandle do
 
         it "uses new parameter when both are provided" do
           # When both parameters provided, max_wait_timeout_ms takes precedence
-          wait_result = @handle.wait(max_wait_timeout: 1, max_wait_timeout_ms: 5000)
+          wait_result = handle.wait(max_wait_timeout: 1, max_wait_timeout_ms: 5000)
 
           assert_equal(42, wait_result)
         end
 
         it "timeouts based on max_wait_timeout_ms when both are provided" do
-          @handle[:pending] = true
+          handle[:pending] = true
 
           # max_wait_timeout: 10 would be 10000ms, but max_wait_timeout_ms: 100 should take precedence
           error = assert_raises(Rdkafka::AbstractHandle::WaitTimeoutError) do
-            @handle.wait(max_wait_timeout: 10, max_wait_timeout_ms: 100)
+            handle.wait(max_wait_timeout: 10, max_wait_timeout_ms: 100)
           end
 
           assert_match(/100 ms/, error.message)
@@ -207,7 +207,7 @@ describe Rdkafka::AbstractHandle do
   end
 
   describe "#unlock" do
-    before { @handle = build_handle(true) }
+    let(:handle) { build_handle(true) }
 
     def start_waiter(handle)
       waiter = Thread.new { handle.wait(max_wait_timeout_ms: 10_000) }
@@ -249,10 +249,10 @@ describe Rdkafka::AbstractHandle do
     end
 
     it "wakes every thread waiting on the same handle" do
-      @handle[:result] = 7
-      waiters = Array.new(8) { start_waiter(@handle) }
+      handle[:result] = 7
+      waiters = Array.new(8) { start_waiter(handle) }
 
-      @handle.unlock
+      handle.unlock
 
       assert_equal(Array.new(8, 7), waiters.map { |waiter| waiter.join(5)&.value })
     end

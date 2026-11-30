@@ -84,20 +84,18 @@ describe Rdkafka::Bindings do
   end
 
   describe "error buffer size" do
-    before do
-      @error_buffer = FFI::MemoryPointer.from_string(" " * 256)
-      @conf_error = 'No such configuration property: "not.a.property"'
-      @new_error = "`acks` must be set to `all` when `enable.idempotence` is true"
-    end
+    let(:error_buffer) { FFI::MemoryPointer.from_string(" " * 256) }
+    let(:conf_error) { 'No such configuration property: "not.a.property"' }
+    let(:new_error) { "`acks` must be set to `all` when `enable.idempotence` is true" }
 
     def conf_set_error(size)
       config = described_class.rd_kafka_conf_new
 
       assert_equal(
         :config_unknown,
-        described_class.rd_kafka_conf_set(config, "not.a.property", "1", @error_buffer, size)
+        described_class.rd_kafka_conf_set(config, "not.a.property", "1", error_buffer, size)
       )
-      @error_buffer.read_string
+      error_buffer.read_string
     ensure
       described_class.rd_kafka_conf_destroy(config)
     end
@@ -107,9 +105,9 @@ describe Rdkafka::Bindings do
 
       assert_equal(
         :config_unknown,
-        described_class.rd_kafka_topic_conf_set(config, "not.a.property", "1", @error_buffer, size)
+        described_class.rd_kafka_topic_conf_set(config, "not.a.property", "1", error_buffer, size)
       )
-      @error_buffer.read_string
+      error_buffer.read_string
     ensure
       described_class.rd_kafka_topic_conf_destroy(config)
     end
@@ -119,34 +117,34 @@ describe Rdkafka::Bindings do
       described_class.rd_kafka_conf_set(config, "enable.idempotence", "true", FFI::MemoryPointer.new(:char, 256), 256)
       described_class.rd_kafka_conf_set(config, "acks", "1", FFI::MemoryPointer.new(:char, 256), 256)
 
-      assert_predicate(described_class.rd_kafka_new(:rd_kafka_producer, config, @error_buffer, size), :null?)
-      @error_buffer.read_string
+      assert_predicate(described_class.rd_kafka_new(:rd_kafka_producer, config, error_buffer, size), :null?)
+      error_buffer.read_string
     ensure
       described_class.rd_kafka_conf_destroy(config)
     end
 
     it "cuts the rd_kafka_conf_set error to the given size" do
-      assert_equal(@conf_error[0, 15], conf_set_error(16))
+      assert_equal(conf_error[0, 15], conf_set_error(16))
     end
 
     it "passes a rd_kafka_conf_set size above 32 bits" do
-      assert_equal(@conf_error, conf_set_error(2**32 + 1))
+      assert_equal(conf_error, conf_set_error(2**32 + 1))
     end
 
     it "cuts the rd_kafka_topic_conf_set error to the given size" do
-      assert_equal(@conf_error[0, 15], topic_conf_set_error(16))
+      assert_equal(conf_error[0, 15], topic_conf_set_error(16))
     end
 
     it "passes a rd_kafka_topic_conf_set size above 32 bits" do
-      assert_equal(@conf_error, topic_conf_set_error(2**32 + 1))
+      assert_equal(conf_error, topic_conf_set_error(2**32 + 1))
     end
 
     it "cuts the rd_kafka_new error to the given size" do
-      assert_equal(@new_error[0, 15], new_error_for(16))
+      assert_equal(new_error[0, 15], new_error_for(16))
     end
 
     it "passes a rd_kafka_new size above 32 bits" do
-      assert_equal(@new_error, new_error_for(2**32 + 1))
+      assert_equal(new_error, new_error_for(2**32 + 1))
     end
   end
 
@@ -161,11 +159,9 @@ describe Rdkafka::Bindings do
   end
 
   describe ".partitioner" do
-    before do
-      @partition_count = 5
-      # "smörgås" is 7 characters but 9 bytes in UTF-8 (ö and å are two bytes each)
-      @multibyte_key = "smörgås"
-    end
+    let(:partition_count) { 5 }
+    # "smörgås" is 7 characters but 9 bytes in UTF-8 (ö and å are two bytes each)
+    let(:multibyte_key) { "smörgås" }
 
     # Captures the key length the partitioner passes to librdkafka.
     def captured_key_length(key)
@@ -174,7 +170,7 @@ describe Rdkafka::Bindings do
         .stubs(:rd_kafka_msg_partitioner_consistent_random)
         .with { |_topic, _ptr, len, *| length = len }
         .returns(0)
-      described_class.partitioner(FFI::Pointer::NULL, key, @partition_count)
+      described_class.partitioner(FFI::Pointer::NULL, key, partition_count)
       length
     end
 
@@ -182,7 +178,7 @@ describe Rdkafka::Bindings do
 
     context "by default (Config.partitioner_key_uses_bytesize is false)" do
       it "passes the key's character length (legacy behavior, no partition change)" do
-        assert_equal(@multibyte_key.size, captured_key_length(@multibyte_key))
+        assert_equal(multibyte_key.size, captured_key_length(multibyte_key))
       end
     end
 
@@ -190,16 +186,16 @@ describe Rdkafka::Bindings do
       before { Rdkafka::Config.partitioner_key_uses_bytesize = true }
 
       it "passes the key's byte length (correct, other-client-consistent)" do
-        length = captured_key_length(@multibyte_key)
+        length = captured_key_length(multibyte_key)
 
-        assert_equal(@multibyte_key.bytesize, length)
-        refute_equal(@multibyte_key.size, length)
+        assert_equal(multibyte_key.bytesize, length)
+        refute_equal(multibyte_key.size, length)
       end
 
       it "switches back to the character length when disabled again" do
         Rdkafka::Config.partitioner_key_uses_bytesize = false
 
-        assert_equal(@multibyte_key.size, captured_key_length(@multibyte_key))
+        assert_equal(multibyte_key.size, captured_key_length(multibyte_key))
       end
     end
   end
@@ -381,17 +377,15 @@ describe Rdkafka::Bindings do
 
   describe "oauthbearer set token" do
     context "with args" do
-      before do
-        @lifetime_ms = Time.now.to_i * 1000 + 900 * 1000
-        @error_buffer = FFI::MemoryPointer.from_string(" " * 256)
-      end
+      let(:lifetime_ms) { Time.now.to_i * 1000 + 900 * 1000 }
+      let(:error_buffer) { FFI::MemoryPointer.from_string(" " * 256) }
 
       it "sets token or capture failure" do
         RdKafkaTestConsumer.with do |consumer_ptr|
-          response = described_class.rd_kafka_oauthbearer_set_token(consumer_ptr, "token", @lifetime_ms, "kafka-cluster", nil, 0, @error_buffer, 256)
+          response = described_class.rd_kafka_oauthbearer_set_token(consumer_ptr, "token", lifetime_ms, "kafka-cluster", nil, 0, error_buffer, 256)
 
           assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE, response)
-          assert_equal("SASL/OAUTHBEARER is not the configured authentication mechanism", @error_buffer.read_string)
+          assert_equal("SASL/OAUTHBEARER is not the configured authentication mechanism", error_buffer.read_string)
         end
       end
     end

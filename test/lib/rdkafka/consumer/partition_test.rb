@@ -1,13 +1,11 @@
 # frozen_string_literal: true
 
 describe Rdkafka::Consumer::Partition do
-  before do
-    @offset = 100
-    @err = 0
-  end
+  let(:offset) { 100 }
+  let(:err) { 0 }
 
   def build_partition
-    described_class.new(1, @offset, @err)
+    described_class.new(1, offset, err)
   end
 
   it "has a partition" do
@@ -34,7 +32,7 @@ describe Rdkafka::Consumer::Partition do
     end
 
     context "without offset" do
-      before { @offset = nil }
+      let(:offset) { nil }
 
       it "returns a human readable representation" do
         assert_equal("<Partition 1>", build_partition.to_s)
@@ -42,7 +40,7 @@ describe Rdkafka::Consumer::Partition do
     end
 
     context "with err code" do
-      before { @err = 1 }
+      let(:err) { 1 }
 
       it "returns a human readable representation" do
         assert_equal("<Partition 1 offset=100 err=1>", build_partition.to_s)

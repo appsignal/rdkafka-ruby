@@ -15,16 +15,12 @@ describe Rdkafka::NativeKafka do
 
   after { client.close }
 
-  def native
-    @native ||= begin
-      config = rdkafka_producer_config
-      config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer)
-    end
+  let(:native) do
+    config = rdkafka_producer_config
+    config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer)
   end
 
-  def client
-    @client ||= described_class.new(native, run_polling_thread: true, opaque: @opaque)
-  end
+  let(:client) { described_class.new(native, run_polling_thread: true, opaque: @opaque) }
 
   context "defaults" do
     it "sets the thread name" do
@@ -259,23 +255,23 @@ describe Rdkafka::NativeKafka, "#with_inner from many threads" do
   end
 
   context "when operations overlap so that one is always in progress" do
-    before { @consumer = rdkafka_consumer_config.consumer }
+    let(:consumer) { rdkafka_consumer_config.consumer }
 
-    after { @consumer.close unless @consumer.closed? }
+    after { consumer.close unless consumer.closed? }
 
     it "does not start new operations while close waits" do
       threads = Array.new(2) do |i|
         Thread.new do
           sleep(0.025 * i)
 
-          loop { @consumer.poll(50) }
+          loop { consumer.poll(50) }
         rescue Rdkafka::ClosedConsumerError, Rdkafka::ClosedInnerError
           nil
         end
       end
 
       sleep(0.2)
-      closer = Thread.new { @consumer.close }
+      closer = Thread.new { consumer.close }
 
       refute_nil(closer.join(5))
       threads.each(&:join)
@@ -536,25 +532,25 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
 
   # `Consumer#close` calls `#with_inner` while it holds the lock
   context "when the call holds the lock" do
-    before { @consumer = rdkafka_consumer_config.consumer }
+    let(:consumer) { rdkafka_consumer_config.consumer }
 
-    after { @consumer.close unless @consumer.closed? }
+    after { consumer.close unless consumer.closed? }
 
     context "when it raises after the decrement" do
       it "lets close finish" do
-        lines_trapped(["released = true", 0]) { @consumer.close }
+        lines_trapped(["released = true", 0]) { consumer.close }
 
-        assert_close_finishes(@consumer)
+        assert_close_finishes(consumer)
       end
     end
 
     context "when it raises before the decrement and again after the retried decrement" do
       it "lets close finish" do
         lines_trapped(["@operations_in_progress -= 1", 0], ["released = true", 1]) do
-          @consumer.close
+          consumer.close
         end
 
-        assert_close_finishes(@consumer)
+        assert_close_finishes(consumer)
       end
     end
   end

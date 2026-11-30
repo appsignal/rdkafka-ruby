@@ -318,9 +318,7 @@ describe Rdkafka::Callbacks do
     end
 
     context "when handling a delete ACL result event" do
-      def result_error
-        Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR
-      end
+      let(:result_error) { Rdkafka::Bindings::RD_KAFKA_RESP_ERR_NO_ERROR }
 
       before do
         @handle = Rdkafka::Admin::DeleteAclHandle.new
@@ -360,9 +358,7 @@ describe Rdkafka::Callbacks do
       end
 
       context "and a single ACL deletion reports an error" do
-        def result_error
-          -185
-        end
+        let(:result_error) { -185 }
 
         it "resolves the handle with the error and an empty DeleteAclReport" do
           expect_event_destroyed

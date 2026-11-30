@@ -3,23 +3,12 @@
 require "zlib"
 
 describe Rdkafka::Producer do
-  def producer
-    @producer ||= rdkafka_producer_config.producer
-  end
+  let(:producer) { rdkafka_producer_config.producer }
+  let(:consumer) { rdkafka_consumer_config.consumer }
+  let(:topic) { TestTopics.create }
+  let(:topic_25) { TestTopics.create(partitions: 25) }
 
-  def consumer
-    @consumer ||= rdkafka_consumer_config.consumer
-  end
-
-  def topic
-    @topic ||= TestTopics.create
-  end
-
-  def topic_25
-    @topic_25 ||= TestTopics.create(partitions: 25)
-  end
-
-  def all_partitioners
+  let(:all_partitioners) do
     %w[random consistent consistent_random murmur2 murmur2_random fnv1a fnv1a_random]
   end
 
@@ -31,9 +20,7 @@ describe Rdkafka::Producer do
   end
 
   describe "producer without auto-start" do
-    def producer
-      @producer ||= rdkafka_producer_config.producer(native_kafka_auto_start: false)
-    end
+    let(:producer) { rdkafka_producer_config.producer(native_kafka_auto_start: false) }
 
     it "expect to be able to start it later and close" do
       producer.start
@@ -105,8 +92,8 @@ describe Rdkafka::Producer do
       context "when alteration should change behavior" do
         # This is set incorrectly for a reason
         # If alteration would not work, this will hang the test suite
-        def producer
-          @producer ||= rdkafka_producer_config(
+        let(:producer) do
+          rdkafka_producer_config(
             "message.timeout.ms": 1_000_000,
             "bootstrap.servers": "127.0.0.1:9094"
           ).producer
@@ -495,7 +482,7 @@ describe Rdkafka::Producer do
   end
 
   describe "delivery report persistence status, latency and broker" do
-    def leader_id
+    let(:leader_id) do
       producer.metadata(topic).topics.first[:partitions].find { |info| info[:partition_id] == 0 }[:leader]
     end
 
@@ -528,9 +515,7 @@ describe Rdkafka::Producer do
   context "timestamp" do
     # The 2017 timestamps are past the broker's default 7-day retention, so its periodic retention
     # check could delete the segment before the message is read back.
-    def topic
-      @topic ||= TestTopics.create(config: { "retention.ms" => "-1" })
-    end
+    let(:topic) { TestTopics.create(config: { "retention.ms" => "-1" }) }
 
     it "raises a type error if not nil, integer or time" do
       assert_raises(TypeError) do
@@ -785,8 +770,8 @@ describe Rdkafka::Producer do
 
   context "when the delivery report is not ready yet" do
     # No broker listens on this port, so the message stays pending until it times out
-    def producer
-      @producer ||= rdkafka_producer_config(
+    let(:producer) do
+      rdkafka_producer_config(
         "bootstrap.servers": "127.0.0.1:9095",
         "message.timeout.ms": 2_000
       ).producer
@@ -840,8 +825,8 @@ describe Rdkafka::Producer do
   end
 
   context "when not being able to deliver the message" do
-    def producer
-      @producer ||= rdkafka_producer_config(
+    let(:producer) do
+      rdkafka_producer_config(
         "bootstrap.servers": "127.0.0.1:9095",
         "message.timeout.ms": 100
       ).producer
@@ -869,8 +854,8 @@ describe Rdkafka::Producer do
   end
 
   context "when topic does not exist and allow.auto.create.topics is false" do
-    def producer
-      @producer ||= rdkafka_producer_config(
+    let(:producer) do
+      rdkafka_producer_config(
         "bootstrap.servers": "127.0.0.1:9092",
         "message.timeout.ms": 100,
         "allow.auto.create.topics": false
@@ -1054,9 +1039,7 @@ describe Rdkafka::Producer do
   end
 
   describe "metadata fetch request recovery" do
-    def partition_count
-      producer.partition_count(TestTopics.example_topic)
-    end
+    let(:partition_count) { producer.partition_count(TestTopics.example_topic) }
 
     describe "metadata initialization recovery" do
       context "when all good" do
@@ -1103,8 +1086,8 @@ describe Rdkafka::Producer do
     end
 
     context "when it cannot flush due to a timeout" do
-      def producer
-        @producer ||= rdkafka_producer_config(
+      let(:producer) do
+        rdkafka_producer_config(
           "bootstrap.servers": "127.0.0.1:9095",
           "message.timeout.ms": 2_000
         ).producer
@@ -1154,8 +1137,8 @@ describe Rdkafka::Producer do
     end
 
     context "when there are outgoing things in the queue" do
-      def producer
-        @producer ||= rdkafka_producer_config(
+      let(:producer) do
+        rdkafka_producer_config(
           "bootstrap.servers": "127.0.0.1:9095",
           "message.timeout.ms": 2_000
         ).producer
@@ -1354,9 +1337,7 @@ describe Rdkafka::Producer do
   end
 
   describe "with active statistics callback" do
-    def producer
-      @producer ||= rdkafka_producer_config("statistics.interval.ms": 1_000).producer
-    end
+    let(:producer) { rdkafka_producer_config("statistics.interval.ms": 1_000).producer }
 
     def cached_ttl
       described_class.partition_count_cache.to_h.fetch(topic, [])[0]
@@ -1428,9 +1409,7 @@ describe Rdkafka::Producer do
   end
 
   describe "without active statistics callback" do
-    def producer
-      @producer ||= rdkafka_producer_config("statistics.interval.ms": 1_000).producer
-    end
+    let(:producer) { rdkafka_producer_config("statistics.interval.ms": 1_000).producer }
 
     def cached_ttl
       described_class.partition_count_cache.to_h.fetch(topic, [])[0]
@@ -1919,9 +1898,7 @@ describe Rdkafka::Producer do
   end
 
   describe "file descriptor access for fiber scheduler integration" do
-    def producer
-      @producer ||= rdkafka_producer_config.producer(run_polling_thread: false)
-    end
+    let(:producer) { rdkafka_producer_config.producer(run_polling_thread: false) }
 
     it "enables IO events on producer queue" do
       signal_r, signal_w = IO.pipe

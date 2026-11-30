@@ -5,7 +5,7 @@ require_relative "../../../spec/support/bindings_signatures"
 # Guards the public `Rdkafka::Bindings` surface defined across `bindings.rb` and
 # `lib/rdkafka/bindings/*.rb`. Adding bindings needs no change here; removing or renaming one fails.
 describe Rdkafka::Bindings do
-  def expected_methods
+  let(:expected_methods) do
     %i[
       lib_extension partition_key_bytesize partition_key_length partition_key_size partitioner
       rd_kafka_AclBindingFilter_new rd_kafka_AclBinding_destroy rd_kafka_AclBinding_error
@@ -115,7 +115,7 @@ describe Rdkafka::Bindings do
     ]
   end
 
-  def expected_constants
+  let(:expected_constants) do
     %i[
       ConfigResource EMPTY_HASH ErrorCallback LogCallback Message NativeError NativeErrorDesc
       OAuthbearerTokenRefreshCallback PARTITIONERS RD_KAFKA_ACL_OPERATION_ALL
@@ -171,7 +171,7 @@ describe Rdkafka::Bindings do
     ]
   end
 
-  def expected_layouts
+  let(:expected_layouts) do
     {
       Message: { size: 72, offsets: [[:err, 0], [:rkt, 8], [:partition, 16], [:payload, 24], [:len, 32], [:key, 40], [:key_len, 48], [:offset, 56], [:_private, 64]] },
       TopicPartition: { size: 64, offsets: [[:topic, 0], [:partition, 8], [:offset, 16], [:metadata, 24], [:metadata_size, 32], [:opaque, 40], [:err, 48], [:_private, 56]] },
