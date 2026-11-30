@@ -1,13 +1,16 @@
 # frozen_string_literal: true
 
 describe Rdkafka::AbstractHandle do
-  def build_handle(pending_handle, response: 0, result: -1)
+  let(:handle) do
     TestHandle.new.tap do |handle|
       handle[:pending] = pending_handle
       handle[:response] = response
       handle[:result] = result
     end
   end
+
+  let(:response) { 0 }
+  let(:result) { -1 }
 
   context "A subclass that does not implement the required methods" do
     class BadTestHandle < Rdkafka::AbstractHandle
@@ -47,7 +50,7 @@ describe Rdkafka::AbstractHandle do
   end
 
   describe ".register and .remove" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     it "registers and remove a delivery handle" do
       described_class.register(handle)
@@ -80,7 +83,7 @@ describe Rdkafka::AbstractHandle do
   end
 
   describe ".registered?" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     it "is true only while the handle is registered" do
       refute(described_class.registered?(handle))
@@ -106,23 +109,27 @@ describe Rdkafka::AbstractHandle do
 
   describe "#pending?" do
     context "when true" do
+      let(:pending_handle) { true }
+
       it "is true" do
-        assert_predicate(build_handle(true), :pending?)
+        assert_predicate(handle, :pending?)
       end
     end
 
     context "when not true" do
+      let(:pending_handle) { false }
+
       it "is false" do
-        refute_predicate(build_handle(false), :pending?)
+        refute_predicate(handle, :pending?)
       end
     end
   end
 
   describe "#wait" do
     context "when pending_handle true" do
-      it "waits until the timeout and then raise an error" do
-        handle = build_handle(true)
+      let(:pending_handle) { true }
 
+      it "waits until the timeout and then raise an error" do
         error = assert_raises(Rdkafka::AbstractHandle::WaitTimeoutError) do
           handle.wait(max_wait_timeout_ms: 100)
         end
@@ -132,8 +139,10 @@ describe Rdkafka::AbstractHandle do
     end
 
     context "when pending_handle false" do
+      let(:pending_handle) { false }
+
       context "without error" do
-        let(:handle) { build_handle(false, result: 1) }
+        let(:result) { 1 }
 
         it "returns a result" do
           wait_result = handle.wait
@@ -149,9 +158,9 @@ describe Rdkafka::AbstractHandle do
       end
 
       context "with error" do
-        it "raises an rdkafka error" do
-          handle = build_handle(false, response: 20)
+        let(:response) { 20 }
 
+        it "raises an rdkafka error" do
           assert_raises(Rdkafka::RdkafkaError) do
             handle.wait
           end
@@ -159,7 +168,7 @@ describe Rdkafka::AbstractHandle do
       end
 
       context "backwards compatibility with max_wait_timeout (seconds)" do
-        let(:handle) { build_handle(false, result: 42) }
+        let(:result) { 42 }
 
         it "works with max_wait_timeout (emits deprecation warning to stderr)" do
           # Note: Deprecation warning is emitted but not tested here due to stderr capture complexity
@@ -207,7 +216,7 @@ describe Rdkafka::AbstractHandle do
   end
 
   describe "#unlock" do
-    let(:handle) { build_handle(true) }
+    let(:pending_handle) { true }
 
     def start_waiter(handle)
       waiter = Thread.new { handle.wait(max_wait_timeout_ms: 10_000) }

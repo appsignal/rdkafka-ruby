@@ -175,19 +175,18 @@ end
 
 # Separate describe block for FD API tests to avoid interference with mocked threading tests
 describe Rdkafka::NativeKafka, "#enable_main_queue_io_events and #enable_background_queue_io_events" do
-  before do
-    config = rdkafka_producer_config
-    native = config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer)
-    @client = described_class.new(native, run_polling_thread: false, opaque: Rdkafka::Opaque.new, auto_start: false)
-  end
+  let(:config) { rdkafka_producer_config }
+  let(:native) { config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer) }
+  let(:opaque) { Rdkafka::Opaque.new }
+  let(:client) { described_class.new(native, run_polling_thread: false, opaque: opaque, auto_start: false) }
 
-  after { @client.close unless @client.closed? }
+  after { client.close unless client.closed? }
 
   it "allows IO events when polling thread is not active" do
     signal_r, signal_w = IO.pipe
 
-    @client.enable_main_queue_io_events(signal_w.fileno)
-    @client.enable_background_queue_io_events(signal_w.fileno)
+    client.enable_main_queue_io_events(signal_w.fileno)
+    client.enable_background_queue_io_events(signal_w.fileno)
 
     signal_r.close
     signal_w.close
@@ -197,25 +196,25 @@ describe Rdkafka::NativeKafka, "#enable_main_queue_io_events and #enable_backgro
     signal_r, signal_w = IO.pipe
     payload = "custom"
 
-    @client.enable_main_queue_io_events(signal_w.fileno, payload)
+    client.enable_main_queue_io_events(signal_w.fileno, payload)
 
     signal_r.close
     signal_w.close
   end
 
   context "when client is closed" do
-    before { @client.close }
+    before { client.close }
 
     it "raises ClosedInnerError when enabling main_queue_io_events" do
       signal_r, signal_w = IO.pipe
-      assert_raises(Rdkafka::ClosedInnerError) { @client.enable_main_queue_io_events(signal_w.fileno) }
+      assert_raises(Rdkafka::ClosedInnerError) { client.enable_main_queue_io_events(signal_w.fileno) }
       signal_r.close
       signal_w.close
     end
 
     it "raises ClosedInnerError when enabling background_queue_io_events" do
       signal_r, signal_w = IO.pipe
-      assert_raises(Rdkafka::ClosedInnerError) { @client.enable_background_queue_io_events(signal_w.fileno) }
+      assert_raises(Rdkafka::ClosedInnerError) { client.enable_background_queue_io_events(signal_w.fileno) }
       signal_r.close
       signal_w.close
     end
