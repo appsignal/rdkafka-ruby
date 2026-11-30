@@ -60,10 +60,11 @@ describe Rdkafka::Config do
   end
 
   context "partition count cache ttl" do
+    let(:cache) { Rdkafka::Producer::PartitionCountCache.new }
+
     before do
-      @cache = Rdkafka::Producer::PartitionCountCache.new
       @original_cache = Rdkafka::Producer.partition_count_cache
-      Rdkafka::Producer.partition_count_cache = @cache
+      Rdkafka::Producer.partition_count_cache = cache
     end
 
     after { Rdkafka::Producer.partition_count_cache = @original_cache }
@@ -73,12 +74,12 @@ describe Rdkafka::Config do
     end
 
     it "sets the ttl of the process-wide cache and keeps cached counts" do
-      @cache.set("topic", 5)
+      cache.set("topic", 5)
       described_class.partition_count_cache_ttl_ms = 60_000
 
-      assert_equal(60_000, @cache.ttl_ms)
+      assert_equal(60_000, cache.ttl_ms)
       assert_equal(60_000, described_class.partition_count_cache_ttl_ms)
-      assert_equal(5, @cache.to_h["topic"][1])
+      assert_equal(5, cache.to_h["topic"][1])
     end
 
     it "rejects a non positive ttl" do

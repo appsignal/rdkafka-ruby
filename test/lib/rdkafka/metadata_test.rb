@@ -3,15 +3,15 @@
 require "securerandom"
 
 describe Rdkafka::Metadata do
-  before do
+  let(:native_kafka) do
     config = rdkafka_consumer_config
     native_config = config.send(:native_config)
-    @native_kafka = config.send(:native_kafka, native_config, :rd_kafka_consumer)
+    config.send(:native_kafka, native_config, :rd_kafka_consumer)
   end
 
   after do
-    Rdkafka::Bindings.rd_kafka_consumer_close(@native_kafka)
-    Rdkafka::Bindings.rd_kafka_destroy(@native_kafka)
+    Rdkafka::Bindings.rd_kafka_consumer_close(native_kafka)
+    Rdkafka::Bindings.rd_kafka_destroy(native_kafka)
   end
 
   context "passing in a topic name" do
@@ -20,7 +20,7 @@ describe Rdkafka::Metadata do
         topic_name = TestTopics.non_existing
 
         error = assert_raises(Rdkafka::RdkafkaError) do
-          described_class.new(@native_kafka, topic_name)
+          described_class.new(native_kafka, topic_name)
         end
 
         assert_equal("Broker: Unknown topic or partition (unknown_topic_or_part)", error.message)
@@ -30,7 +30,7 @@ describe Rdkafka::Metadata do
     context "that is longer than librdkafka accepts" do
       it "raises an exception instead of crashing" do
         error = assert_raises(Rdkafka::RdkafkaError) do
-          described_class.new(@native_kafka, "a" * 513)
+          described_class.new(native_kafka, "a" * 513)
         end
 
         assert_equal(:topic_exception, error.code)
@@ -39,14 +39,14 @@ describe Rdkafka::Metadata do
       it "does not destroy the missing native topic" do
         Rdkafka::Bindings.expects(:rd_kafka_topic_destroy).never
 
-        assert_raises(Rdkafka::RdkafkaError) { described_class.new(@native_kafka, "a" * 513) }
+        assert_raises(Rdkafka::RdkafkaError) { described_class.new(native_kafka, "a" * 513) }
       end
     end
 
     context "that is at the librdkafka length limit" do
       it "raises the broker error" do
         error = assert_raises(Rdkafka::RdkafkaError) do
-          described_class.new(@native_kafka, "a" * 512)
+          described_class.new(native_kafka, "a" * 512)
         end
 
         assert_equal(:topic_exception, error.code)
@@ -54,27 +54,25 @@ describe Rdkafka::Metadata do
     end
 
     context "that is one of our test topics" do
-      before do
-        @topic_name = TestTopics.create(partitions: 25)
-        @metadata = described_class.new(@native_kafka, @topic_name)
-      end
+      let(:topic_name) { TestTopics.create(partitions: 25) }
+      let(:topic_metadata) { described_class.new(native_kafka, topic_name) }
 
       it "#brokers returns our single broker" do
-        assert_equal(1, @metadata.brokers.length)
-        assert_equal(1, @metadata.brokers[0][:broker_id])
-        assert_includes(%w[127.0.0.1 localhost], @metadata.brokers[0][:broker_name])
-        assert_equal(rdkafka_base_config[:"bootstrap.servers"].split(":").last.to_i, @metadata.brokers[0][:broker_port])
+        assert_equal(1, topic_metadata.brokers.length)
+        assert_equal(1, topic_metadata.brokers[0][:broker_id])
+        assert_includes(%w[127.0.0.1 localhost], topic_metadata.brokers[0][:broker_name])
+        assert_equal(rdkafka_base_config[:"bootstrap.servers"].split(":").last.to_i, topic_metadata.brokers[0][:broker_port])
       end
 
       it "#topics returns data on our test topic" do
-        assert_equal(1, @metadata.topics.length)
-        assert_equal(25, @metadata.topics[0][:partition_count])
-        assert_equal(25, @metadata.topics[0][:partitions].length)
-        assert_equal(@topic_name, @metadata.topics[0][:topic_name])
+        assert_equal(1, topic_metadata.topics.length)
+        assert_equal(25, topic_metadata.topics[0][:partition_count])
+        assert_equal(25, topic_metadata.topics[0][:partitions].length)
+        assert_equal(topic_name, topic_metadata.topics[0][:topic_name])
       end
 
       it "#topics exposes the replica and in-sync replica broker ids per partition" do
-        @metadata.topics[0][:partitions].each do |partition|
+        topic_metadata.topics[0][:partitions].each do |partition|
           assert_equal([1], partition[:replicas])
           assert_equal([1], partition[:isrs])
           assert_equal(1, partition[:replica_count])
@@ -85,7 +83,7 @@ describe Rdkafka::Metadata do
 
   context "not passing in a topic name" do
     it "#brokers returns our single broker" do
-      metadata = described_class.new(@native_kafka, nil)
+      metadata = described_class.new(native_kafka, nil)
 
       assert_equal(1, metadata.brokers.length)
       assert_equal(1, metadata.brokers[0][:broker_id])
@@ -96,7 +94,7 @@ describe Rdkafka::Metadata do
     it "#topics returns data about existing topics" do
       # Force topic creation before querying metadata
       test_topic = TestTopics.create
-      metadata = described_class.new(@native_kafka, nil)
+      metadata = described_class.new(native_kafka, nil)
       result = metadata.topics.map { |topic| topic[:topic_name] }
 
       assert_includes(result, test_topic)
@@ -110,7 +108,7 @@ describe Rdkafka::Metadata do
 
     it "creating the instance raises an exception" do
       error = assert_raises(Rdkafka::RdkafkaError) do
-        described_class.new(@native_kafka, TestTopics.unique)
+        described_class.new(native_kafka, TestTopics.unique)
       end
 
       assert_match(/Local: Required feature not supported by broker \(unsupported_feature\)/, error.message)
@@ -150,8 +148,9 @@ describe Rdkafka::Metadata do
       $VERBOSE = verbose
     end
 
+    let(:topic_name) { TestTopics.unique }
+
     before do
-      @topic_name = TestTopics.unique
       @original_defaults = {}
       @topic_destroys = 0
       @metadata_destroys = 0
@@ -181,7 +180,7 @@ describe Rdkafka::Metadata do
         fetch += 1
       end.returns(0)
 
-      described_class.new(@native_kafka, @topic_name, 10)
+      described_class.new(native_kafka, topic_name, 10)
 
       assert_equal(3, fetch)
       assert_equal(3, @metadata_destroys)
@@ -193,7 +192,7 @@ describe Rdkafka::Metadata do
       Rdkafka::Bindings.stubs(:rd_kafka_metadata).returns(-185)
 
       error = assert_raises(Rdkafka::RdkafkaError) do
-        described_class.new(@native_kafka, @topic_name, 10)
+        described_class.new(native_kafka, topic_name, 10)
       end
 
       assert_equal(:timed_out, error.code)
@@ -206,7 +205,7 @@ describe Rdkafka::Metadata do
         timeouts << timeout
       end.returns(-185) # timed_out => retried until MAX_RETRIES
 
-      assert_raises(Rdkafka::RdkafkaError) { described_class.new(@native_kafka, @topic_name, 2_000) }
+      assert_raises(Rdkafka::RdkafkaError) { described_class.new(native_kafka, topic_name, 2_000) }
 
       # Every attempt uses the configured request timeout. Before the fix the timeout was
       # overwritten with the backoff (which, with the zeroed base above, would be 0 after attempt 1).
@@ -221,7 +220,7 @@ describe Rdkafka::Metadata do
       Rdkafka::Bindings.stubs(:rd_kafka_metadata).returns(-185)
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      assert_raises(Rdkafka::RdkafkaError) { described_class.new(@native_kafka, @topic_name, 10) }
+      assert_raises(Rdkafka::RdkafkaError) { described_class.new(native_kafka, topic_name, 10) }
       elapsed_ms = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1_000
 
       # 5 retries capped at 30ms => ~150ms. Uncapped (100 * 2**attempt) would be 200+400+800+1600+
@@ -234,7 +233,7 @@ describe Rdkafka::Metadata do
       calls = 0
       Rdkafka::Bindings.stubs(:rd_kafka_metadata).with { calls += 1 }.returns(-185) # timed_out => retryable, never succeeds
 
-      assert_raises(Rdkafka::RdkafkaError) { described_class.new(@native_kafka, @topic_name, 10) }
+      assert_raises(Rdkafka::RdkafkaError) { described_class.new(native_kafka, topic_name, 10) }
 
       # With a zero budget the deadline is immediately past, so the loop ends as soon as the
       # minimum-attempts floor is met: exactly METADATA_MIN_ATTEMPTS tries, neither fewer (the floor

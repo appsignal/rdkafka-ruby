@@ -317,9 +317,10 @@ describe Rdkafka::Producer::PartitionCountCache do
   end
 
   describe "#get when the refresh fails" do
+    let(:transport_error) { Rdkafka::RdkafkaError.new(-195) }
+    let(:stale_backoff_ms) { Rdkafka::Defaults::PARTITION_COUNT_CACHE_STALE_BACKOFF_MS }
+
     before do
-      @transport_error = Rdkafka::RdkafkaError.new(-195)
-      @stale_backoff_ms = Rdkafka::Defaults::PARTITION_COUNT_CACHE_STALE_BACKOFF_MS
       stub_clock(cache)
       cache.get(topic) { partition_count }
       tick(default_ttl_ms + 1)
@@ -344,14 +345,14 @@ describe Rdkafka::Producer::PartitionCountCache do
 
       cache.get(topic) do
         nested = cache.get(topic) { flunk "Should not be called" }
-        raise @transport_error
+        raise transport_error
       end
 
       assert_equal(partition_count, nested)
     end
 
     it "keeps the full TTL of a write that lands during a failing refresh" do
-      long_ttl_ms = @stale_backoff_ms * 3
+      long_ttl_ms = stale_backoff_ms * 3
       long_ttl_cache = described_class.new(ttl_ms: long_ttl_ms)
       @clocked_caches << long_ttl_cache
       tick(0)
@@ -360,10 +361,10 @@ describe Rdkafka::Producer::PartitionCountCache do
 
       long_ttl_cache.get(topic) do
         long_ttl_cache.set(topic, partition_count)
-        raise @transport_error
+        raise transport_error
       end
 
-      tick(@stale_backoff_ms + 1)
+      tick(stale_backoff_ms + 1)
 
       assert_equal(partition_count, long_ttl_cache.get(topic) { flunk "Should not be called" })
     end
@@ -399,9 +400,9 @@ describe Rdkafka::Producer::PartitionCountCache do
     end
 
     it "does not refresh again until the stale backoff passes" do
-      cache.get(topic) { raise @transport_error }
+      cache.get(topic) { raise transport_error }
 
-      tick(@stale_backoff_ms)
+      tick(stale_backoff_ms)
 
       assert_equal(partition_count, cache.get(topic) { flunk "Should not be called" })
 
@@ -411,9 +412,9 @@ describe Rdkafka::Producer::PartitionCountCache do
     end
 
     it "raises when there is no known count" do
-      raised = assert_raises(Rdkafka::RdkafkaError) { cache.get(topic2) { raise @transport_error } }
+      raised = assert_raises(Rdkafka::RdkafkaError) { cache.get(topic2) { raise transport_error } }
 
-      assert_equal(@transport_error, raised)
+      assert_equal(transport_error, raised)
     end
 
     it "raises on a non-transient error" do
@@ -492,6 +493,9 @@ describe Rdkafka::Producer::PartitionCountCache do
       it "correctly handles simultaneous updates to the same topic" do
         # This test focuses on the final value after concurrent updates
         threads = []
+        # `let` is not thread-safe: memoize the cache and topic before the threads use them
+        cache
+        topic
 
         # Create 5 threads that all try to update the same topic with increasing values
         5.times do |i|

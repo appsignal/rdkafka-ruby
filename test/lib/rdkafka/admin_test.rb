@@ -43,20 +43,20 @@ describe Rdkafka::Admin do
   end
 
   describe "#describe_errors" do
-    before { @errors = admin.class.describe_errors }
+    let(:errors) { admin.class.describe_errors }
 
     it "describes all the errors" do
-      assert_equal(190, @errors.size)
+      assert_equal(190, errors.size)
     end
 
     it "describes a local error" do
-      assert_equal({ code: -184, description: "Local: Queue full", name: "_QUEUE_FULL" }, @errors[-184])
+      assert_equal({ code: -184, description: "Local: Queue full", name: "_QUEUE_FULL" }, errors[-184])
     end
 
     it "describes a broker error" do
       assert_equal(
         { code: 21, description: "Broker: Invalid required acks value", name: "INVALID_REQUIRED_ACKS" },
-        @errors[21]
+        errors[21]
       )
     end
   end
@@ -760,10 +760,10 @@ describe Rdkafka::Admin do
     end
 
     context "when altering one topic with one valid config via set" do
-      before { @target_retention = rand(86400002..86410001).to_s }
+      let(:target_retention) { rand(86400002..86410001).to_s }
 
       let(:resources_with_configs) do
-        topic_resources_with("delete.retention.ms", @target_retention, 0)
+        topic_resources_with("delete.retention.ms", target_retention, 0)
       end
 
       it "sets the config" do
@@ -777,18 +777,18 @@ describe Rdkafka::Admin do
           admin,
           resources: resources_with_configs,
           config_name: "delete.retention.ms",
-          expected: @target_retention
+          expected: target_retention
         )
 
-        assert_equal(@target_retention, ret_config.value)
+        assert_equal(target_retention, ret_config.value)
       end
     end
 
     context "when altering one topic with one valid config via delete" do
-      before { @target_retention = rand(8640002..8650001).to_s }
+      let(:target_retention) { rand(8640002..8650001).to_s }
 
       let(:resources_with_configs) do
-        topic_resources_with("delete.retention.ms", @target_retention, 1)
+        topic_resources_with("delete.retention.ms", target_retention, 1)
       end
 
       it "restores the default config" do
@@ -896,20 +896,21 @@ describe Rdkafka::Admin do
     end
 
     context "when querying offsets for an existing topic with messages" do
+      let(:topic) { TestTopics.create }
+
       before do
-        @topic = TestTopics.create
         # Warm up every partition these tests query so their leaders are actually serving before
         # we ask for offsets. A ListOffsets request for a partition whose leader has been elected in
         # metadata but is not yet serving fails with not_leader_for_partition; the "multiple
         # partitions at once" test queries partition 1, which the old partition-0-only warmup
         # never established, so it raced leader election. Producing also gives these "with messages"
         # tests real data.
-        warm_up_partitions(@topic, 0, 1)
+        warm_up_partitions(topic, 0, 1)
       end
 
       it "returns earliest offsets" do
         report = admin.list_offsets(
-          { @topic => [{ partition: 0, offset: :earliest }] }
+          { topic => [{ partition: 0, offset: :earliest }] }
         ).wait(max_wait_timeout_ms: 15_000)
 
         assert_kind_of(Rdkafka::Admin::ListOffsetsReport, report)
@@ -917,28 +918,28 @@ describe Rdkafka::Admin do
 
         first = report.offsets.first
 
-        assert_equal(@topic, first[:topic])
+        assert_equal(topic, first[:topic])
         assert_equal(0, first[:partition])
         assert_operator(first[:offset], :>=, 0)
       end
 
       it "returns latest offsets" do
         report = admin.list_offsets(
-          { @topic => [{ partition: 0, offset: :latest }] }
+          { topic => [{ partition: 0, offset: :latest }] }
         ).wait(max_wait_timeout_ms: 15_000)
 
         assert_operator(report.offsets.length, :>=, 1)
 
         first = report.offsets.first
 
-        assert_equal(@topic, first[:topic])
+        assert_equal(topic, first[:topic])
         assert_equal(0, first[:partition])
         assert_operator(first[:offset], :>=, 0)
       end
 
       it "returns offsets for multiple partitions at once" do
         report = admin.list_offsets(
-          { @topic => [
+          { topic => [
             { partition: 0, offset: :earliest },
             { partition: 1, offset: :latest }
           ] }
@@ -950,7 +951,7 @@ describe Rdkafka::Admin do
 
       it "returns offsets with read_committed isolation level" do
         report = admin.list_offsets(
-          { @topic => [{ partition: 0, offset: :latest }] },
+          { topic => [{ partition: 0, offset: :latest }] },
           isolation_level: Rdkafka::Bindings::RD_KAFKA_ISOLATION_LEVEL_READ_COMMITTED
         ).wait(max_wait_timeout_ms: 15_000)
 
@@ -959,22 +960,23 @@ describe Rdkafka::Admin do
     end
 
     context "when querying offsets by timestamp" do
+      let(:topic) { TestTopics.create }
+
       # Warm up partition 0 so its leader is serving before the query (see warm_up_partitions).
       before do
-        @topic = TestTopics.create
-        warm_up_partitions(@topic, 0)
+        warm_up_partitions(topic, 0)
       end
 
       it "returns offsets for a given timestamp" do
         # Use a timestamp of 0 (epoch) to get earliest messages.
         report = admin.list_offsets(
-          { @topic => [{ partition: 0, offset: 0 }] }
+          { topic => [{ partition: 0, offset: 0 }] }
         ).wait(max_wait_timeout_ms: 15_000)
 
         assert_equal(1, report.offsets.length)
         first = report.offsets.first
 
-        assert_equal(@topic, first[:topic])
+        assert_equal(topic, first[:topic])
         assert_equal(0, first[:partition])
       end
     end
@@ -2140,21 +2142,20 @@ describe Rdkafka::Admin do
     end
 
     context "when sasl configured" do
-      before do
-        config_sasl = rdkafka_config(
+      let(:admin_sasl) do
+        rdkafka_config(
           "security.protocol": "sasl_ssl",
           "sasl.mechanisms": "OAUTHBEARER"
-        )
-        @admin_sasl = config_sasl.admin
+        ).admin
       end
 
       after do
-        @admin_sasl.close
+        admin_sasl.close
       end
 
       context "without extensions" do
         it "succeeds" do
-          response = @admin_sasl.oauthbearer_set_token(
+          response = admin_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster"
@@ -2166,7 +2167,7 @@ describe Rdkafka::Admin do
 
       context "with extensions" do
         it "succeeds" do
-          response = @admin_sasl.oauthbearer_set_token(
+          response = admin_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster",

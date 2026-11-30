@@ -41,8 +41,8 @@ describe Rdkafka::Producer do
   describe "#produce when it raises after registering the delivery handle" do
     # A header value whose #to_s raises makes produce fail after the delivery handle has been
     # registered but before the message is enqueued.
-    before do
-      @exploding_value = Class.new do
+    let(:exploding_value) do
+      Class.new do
         def to_s
           raise "boom"
         end
@@ -53,7 +53,7 @@ describe Rdkafka::Producer do
       registry = Rdkafka::Producer::DeliveryHandle::REGISTRY
 
       error = assert_raises(RuntimeError) do
-        producer.produce(topic: "produce_test_topic", payload: "payload", headers: { "key" => @exploding_value })
+        producer.produce(topic: "produce_test_topic", payload: "payload", headers: { "key" => exploding_value })
       end
       assert_equal("boom", error.message)
 
@@ -996,11 +996,12 @@ describe Rdkafka::Producer do
     end
 
     context "when the cached count expired and the cluster is unreachable" do
+      let(:cache) { Rdkafka::Producer::PartitionCountCache.new(ttl_ms: 1) }
+
       before do
         @original_cache = ::Rdkafka::Producer.partition_count_cache
-        @cache = Rdkafka::Producer::PartitionCountCache.new(ttl_ms: 1)
-        ::Rdkafka::Producer.partition_count_cache = @cache
-        @cache.set(TestTopics.example_topic, 3)
+        ::Rdkafka::Producer.partition_count_cache = cache
+        cache.set(TestTopics.example_topic, 3)
         sleep(0.1)
         # code -195 == transport, what an unreachable cluster reports
         ::Rdkafka::Metadata.stubs(:new).raises(Rdkafka::RdkafkaError.new(-195))
@@ -1014,8 +1015,9 @@ describe Rdkafka::Producer do
     end
 
     context "when the topic does not exist" do
+      let(:missing_topic) { "missing-topic-for-negative-cache" }
+
       before do
-        @missing_topic = "missing-topic-for-negative-cache"
         ::Rdkafka::Producer.partition_count_cache = Rdkafka::Producer::PartitionCountCache.new
       end
 
@@ -1025,15 +1027,15 @@ describe Rdkafka::Producer do
         # (code 3 == unknown_topic_or_part).
         ::Rdkafka::Metadata.stubs(:new).raises(Rdkafka::RdkafkaError.new(3))
 
-        assert_equal(Rdkafka::Bindings::RD_KAFKA_PARTITION_UA, producer.partition_count(@missing_topic))
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_PARTITION_UA, producer.partition_count(missing_topic))
       end
 
       it "caches the negative result so a missing topic is not re-queried on every call" do
         # With the negative result cached, the metadata lookup runs only once.
         ::Rdkafka::Metadata.expects(:new).once.raises(Rdkafka::RdkafkaError.new(3))
 
-        producer.partition_count(@missing_topic)
-        producer.partition_count(@missing_topic)
+        producer.partition_count(missing_topic)
+        producer.partition_count(missing_topic)
       end
     end
   end
@@ -1254,20 +1256,20 @@ describe Rdkafka::Producer do
     end
 
     context "when sasl configured" do
-      before do
-        @producer_sasl = rdkafka_producer_config(
+      let(:producer_sasl) do
+        rdkafka_producer_config(
           "security.protocol": "sasl_ssl",
           "sasl.mechanisms": "OAUTHBEARER"
         ).producer
       end
 
       after do
-        @producer_sasl.close
+        producer_sasl.close
       end
 
       context "without extensions" do
         it "succeeds" do
-          response = @producer_sasl.oauthbearer_set_token(
+          response = producer_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster"
@@ -1279,7 +1281,7 @@ describe Rdkafka::Producer do
 
       context "with extensions" do
         it "succeeds" do
-          response = @producer_sasl.oauthbearer_set_token(
+          response = producer_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster",
@@ -1462,8 +1464,9 @@ describe Rdkafka::Producer do
   end
 
   describe "concurrent first produce to new topics" do
+    let(:topics) { Array.new(20) { TestTopics.non_existing } }
+
     before do
-      @topics = Array.new(20) { TestTopics.non_existing }
       @created = Hash.new { |hash, key| hash[key] = [] }
       @destroyed = []
       @recording = { active: true }
@@ -1498,14 +1501,15 @@ describe Rdkafka::Producer do
       start = Queue.new
       errors = Queue.new
 
-      # Memoize the producer before the threads start: `@producer ||=` is not thread-safe.
+      # Memoize the producer and topics before the threads start: `let` is not thread-safe.
       producer
+      topics
 
       threads = Array.new(16) do
         Thread.new do
           start.pop
 
-          @topics.each do |topic_name|
+          topics.each do |topic_name|
             producer.produce(topic: topic_name, payload: "payload")
           rescue => e
             errors << e
@@ -1517,11 +1521,11 @@ describe Rdkafka::Producer do
       threads.each(&:join)
 
       assert_equal(0, errors.size)
-      assert_equal([1] * @topics.size, @topics.map { |topic_name| @created[topic_name].size })
+      assert_equal([1] * topics.size, topics.map { |topic_name| @created[topic_name].size })
 
       producer.close
 
-      assert_empty(@created.values_at(*@topics).flatten - @destroyed)
+      assert_empty(@created.values_at(*topics).flatten - @destroyed)
     end
   end
 

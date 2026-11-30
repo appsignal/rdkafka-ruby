@@ -201,53 +201,54 @@ describe Rdkafka::Bindings do
   end
 
   describe "log callback" do
+    let(:log_queue) { Rdkafka::Config.log_queue }
+
     before do
-      @log_queue = Rdkafka::Config.log_queue
-      @log_queue.stubs(:<<)
+      log_queue.stubs(:<<)
     end
 
     it "logs fatal messages" do
-      @log_queue.expects(:<<).with([Logger::FATAL, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::FATAL, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 0, nil, "log line")
     end
 
     it "logs fatal messages" do
-      @log_queue.expects(:<<).with([Logger::FATAL, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::FATAL, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 1, nil, "log line")
     end
 
     it "logs fatal messages" do
-      @log_queue.expects(:<<).with([Logger::FATAL, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::FATAL, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 2, nil, "log line")
     end
 
     it "logs error messages" do
-      @log_queue.expects(:<<).with([Logger::ERROR, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::ERROR, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 3, nil, "log line")
     end
 
     it "logs warning messages" do
-      @log_queue.expects(:<<).with([Logger::WARN, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::WARN, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 4, nil, "log line")
     end
 
     it "logs info messages" do
-      @log_queue.expects(:<<).with([Logger::INFO, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::INFO, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 5, nil, "log line")
     end
 
     it "logs info messages" do
-      @log_queue.expects(:<<).with([Logger::INFO, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::INFO, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 6, nil, "log line")
     end
 
     it "logs debug messages" do
-      @log_queue.expects(:<<).with([Logger::DEBUG, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::DEBUG, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 7, nil, "log line")
     end
 
     it "logs unknown messages" do
-      @log_queue.expects(:<<).with([Logger::UNKNOWN, "rdkafka: log line"])
+      log_queue.expects(:<<).with([Logger::UNKNOWN, "rdkafka: log line"])
       Rdkafka::Bindings::LogCallback.call(nil, 100, nil, "log line")
     end
   end
