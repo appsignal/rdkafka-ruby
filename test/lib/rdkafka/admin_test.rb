@@ -2044,7 +2044,7 @@ describe Rdkafka::Admin do
   end
 
   describe "#create_partitions" do
-    def metadata
+    let(:topic_metadata) do
       admin.metadata(topic_name).topics.first
     rescue Rdkafka::RdkafkaError
       # We have to wait because if we query too fast after topic creation request, it may not
@@ -2067,7 +2067,7 @@ describe Rdkafka::Admin do
       it "expect not to change number of partitions" do
         error = assert_raises(Rdkafka::RdkafkaError) { admin.create_partitions(topic_name, 2).wait }
         assert_match(/invalid_partitions/, error.message)
-        assert_equal(2, metadata[:partition_count])
+        assert_equal(2, topic_metadata[:partition_count])
       end
     end
 
@@ -2080,7 +2080,7 @@ describe Rdkafka::Admin do
         # On slow CI this may propagate, thus we wait a bit
         sleep(1)
 
-        assert_equal(5, metadata[:partition_count])
+        assert_equal(5, topic_metadata[:partition_count])
       end
     end
 
@@ -2093,14 +2093,14 @@ describe Rdkafka::Admin do
         admin.create_partitions(topic_name, 10).wait
         sleep(1)
 
-        assert_equal(10, metadata[:partition_count])
+        assert_equal(10, topic_metadata[:partition_count])
       end
 
       it "expect not to change number of partitions with validate_only" do
         admin.create_partitions(topic_name, 10, validate_only: true).wait(max_wait_timeout_ms: 15_000)
         sleep(1)
 
-        assert_equal(1, metadata[:partition_count])
+        assert_equal(1, topic_metadata[:partition_count])
       end
 
       it "expect validate_only to report an invalid request" do
@@ -2116,7 +2116,7 @@ describe Rdkafka::Admin do
           .wait(max_wait_timeout_ms: 15_000)
         sleep(1)
 
-        assert_equal(10, metadata[:partition_count])
+        assert_equal(10, topic_metadata[:partition_count])
       end
 
       it "expect to raise when the operation timeout is out of range" do

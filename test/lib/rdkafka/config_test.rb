@@ -215,7 +215,7 @@ describe Rdkafka::Config do
         .returns(producer_stand_in)
     end
 
-    def producer_stand_in
+    let(:producer_stand_in) do
       Class.new do
         def close
         end
