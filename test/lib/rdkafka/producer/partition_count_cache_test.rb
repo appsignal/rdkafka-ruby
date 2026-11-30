@@ -1,10 +1,8 @@
 # frozen_string_literal: true
 
 describe Rdkafka::Producer::PartitionCountCache do
-  let(:default_ttl_ms) { 1_000 }
-  # Reduced from 30000 to speed up tests
-  let(:custom_ttl_ms) { 500 }
-  # Half the default TTL
+  let(:default_ttl_ms) { 1_000 } # Reduced from 30000 to speed up tests
+  let(:custom_ttl_ms) { 500 } # Half the default TTL
   let(:cache) { described_class.new(ttl_ms: default_ttl_ms) }
   let(:custom_ttl_cache) { described_class.new(ttl_ms: custom_ttl_ms) }
   let(:topic) { TestTopics.unique }

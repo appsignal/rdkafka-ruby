@@ -541,6 +541,9 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
   context "when the call holds the lock" do
     let(:consumer) { rdkafka_consumer_config.consumer }
 
+    # Build it first: building runs `#with_inner`, which the traps below must not catch
+    before { consumer }
+
     after { consumer.close unless consumer.closed? }
 
     context "when it raises after the decrement" do
