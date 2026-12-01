@@ -1,46 +1,42 @@
 # frozen_string_literal: true
 
 describe Rdkafka::NativeKafka do
-  before do
-    @opaque = Rdkafka::Opaque.new
-    @thread = mock("thread")
+  let(:opaque) { Rdkafka::Opaque.new }
+  let(:thread) { mock("thread") }
 
+  before do
     Rdkafka::Bindings.stubs(:rd_kafka_name).returns("producer-1")
-    Thread.stubs(:new).returns(@thread)
-    @thread.stubs(:name=).with("rdkafka.native_kafka#producer-1")
-    @thread.stubs(:[]=).with(:closing, anything)
-    @thread.stubs(:join)
-    @thread.stubs(:abort_on_exception=).with(anything)
+    Thread.stubs(:new).returns(thread)
+    thread.stubs(:name=).with("rdkafka.native_kafka#producer-1")
+    thread.stubs(:[]=).with(:closing, anything)
+    thread.stubs(:join)
+    thread.stubs(:abort_on_exception=).with(anything)
   end
 
   after { client.close }
 
-  def native
-    @native ||= begin
-      config = rdkafka_producer_config
-      config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer)
-    end
+  let(:native) do
+    config = rdkafka_producer_config
+    config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer)
   end
 
-  def client
-    @client ||= described_class.new(native, run_polling_thread: true, opaque: @opaque)
-  end
+  let(:client) { described_class.new(native, run_polling_thread: true, opaque: opaque) }
 
   context "defaults" do
     it "sets the thread name" do
-      @thread.expects(:name=).with("rdkafka.native_kafka#producer-1")
+      thread.expects(:name=).with("rdkafka.native_kafka#producer-1")
 
       client
     end
 
     it "sets the thread to abort on exception" do
-      @thread.expects(:abort_on_exception=).with(true)
+      thread.expects(:abort_on_exception=).with(true)
 
       client
     end
 
     it "sets the thread `closing` flag to false" do
-      @thread.expects(:[]=).with(:closing, false)
+      thread.expects(:[]=).with(:closing, false)
 
       client
     end
@@ -48,7 +44,7 @@ describe Rdkafka::NativeKafka do
 
   context "the polling thread" do
     it "is created" do
-      Thread.expects(:new).returns(@thread)
+      Thread.expects(:new).returns(thread)
 
       client
     end
@@ -77,13 +73,13 @@ describe Rdkafka::NativeKafka do
       end
 
       it "indicates to the polling thread that it is closing" do
-        @thread.expects(:[]=).with(:closing, true)
+        thread.expects(:[]=).with(:closing, true)
 
         client.close
       end
 
       it "joins the polling thread" do
-        @thread.expects(:join)
+        thread.expects(:join)
 
         client.close
       end
@@ -124,19 +120,19 @@ describe Rdkafka::NativeKafka do
 
     context "and attempt to close again" do
       it "does not call the `destroy` binding" do
-        Rdkafka::Bindings.expects(:rd_kafka_destroy_flags).never
+        Rdkafka::Bindings.expects(:rd_kafka_destroy).never
 
         client.close
       end
 
       it "does not indicate to the polling thread that it is closing" do
-        @thread.expects(:[]=).with(:closing, true).never
+        thread.expects(:[]=).with(:closing, true).never
 
         client.close
       end
 
       it "does not join the polling thread" do
-        @thread.expects(:join).never
+        thread.expects(:join).never
 
         client.close
       end
@@ -145,6 +141,25 @@ describe Rdkafka::NativeKafka do
         client.close
 
         assert_predicate(client, :closed?)
+      end
+    end
+  end
+
+  context "when the handle was inherited across fork" do
+    before do
+      client
+      child_pid = Process.pid + 1
+      Process.stubs(:pid).returns(child_pid)
+    end
+
+    context "and attempt to close" do
+      it "does not call the `destroy` binding" do
+        real_destroy = Rdkafka::Bindings.method(:rd_kafka_destroy)
+        Rdkafka::Bindings.expects(:rd_kafka_destroy).never
+
+        client.close
+      ensure
+        real_destroy&.call(native)
       end
     end
   end
@@ -160,19 +175,18 @@ end
 
 # Separate describe block for FD API tests to avoid interference with mocked threading tests
 describe Rdkafka::NativeKafka, "#enable_main_queue_io_events and #enable_background_queue_io_events" do
-  before do
-    config = rdkafka_producer_config
-    native = config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer)
-    @client = described_class.new(native, run_polling_thread: false, opaque: Rdkafka::Opaque.new, auto_start: false)
-  end
+  let(:config) { rdkafka_producer_config }
+  let(:native) { config.send(:native_kafka, config.send(:native_config), :rd_kafka_producer) }
+  let(:opaque) { Rdkafka::Opaque.new }
+  let(:client) { described_class.new(native, run_polling_thread: false, opaque: opaque, auto_start: false) }
 
-  after { @client.close unless @client.closed? }
+  after { client.close unless client.closed? }
 
   it "allows IO events when polling thread is not active" do
     signal_r, signal_w = IO.pipe
 
-    @client.enable_main_queue_io_events(signal_w.fileno)
-    @client.enable_background_queue_io_events(signal_w.fileno)
+    client.enable_main_queue_io_events(signal_w.fileno)
+    client.enable_background_queue_io_events(signal_w.fileno)
 
     signal_r.close
     signal_w.close
@@ -182,25 +196,25 @@ describe Rdkafka::NativeKafka, "#enable_main_queue_io_events and #enable_backgro
     signal_r, signal_w = IO.pipe
     payload = "custom"
 
-    @client.enable_main_queue_io_events(signal_w.fileno, payload)
+    client.enable_main_queue_io_events(signal_w.fileno, payload)
 
     signal_r.close
     signal_w.close
   end
 
   context "when client is closed" do
-    before { @client.close }
+    before { client.close }
 
     it "raises ClosedInnerError when enabling main_queue_io_events" do
       signal_r, signal_w = IO.pipe
-      assert_raises(Rdkafka::ClosedInnerError) { @client.enable_main_queue_io_events(signal_w.fileno) }
+      assert_raises(Rdkafka::ClosedInnerError) { client.enable_main_queue_io_events(signal_w.fileno) }
       signal_r.close
       signal_w.close
     end
 
     it "raises ClosedInnerError when enabling background_queue_io_events" do
       signal_r, signal_w = IO.pipe
-      assert_raises(Rdkafka::ClosedInnerError) { @client.enable_background_queue_io_events(signal_w.fileno) }
+      assert_raises(Rdkafka::ClosedInnerError) { client.enable_background_queue_io_events(signal_w.fileno) }
       signal_r.close
       signal_w.close
     end
@@ -210,53 +224,57 @@ end
 # Separate describe block with real threads, which the mocked threading tests above stub out
 describe Rdkafka::NativeKafka, "#with_inner from many threads" do
   context "when many threads use a producer" do
-    before do
-      @producer = rdkafka_producer_config.producer
-      @threads_count = 16
-    end
+    let(:producer) { rdkafka_producer_config.producer }
+    let(:threads_count) { 16 }
 
-    after { @producer.close unless @producer.closed? }
+    # `let` is not thread-safe: build the producer before the threads share it
+    before { producer }
+
+    after { producer.close unless producer.closed? }
 
     it "closes once the threads are done" do
       barrier = Queue.new
       stop = false
 
-      threads = Array.new(@threads_count) do
+      threads = Array.new(threads_count) do
         Thread.new do
           barrier.pop
-          @producer.queue_size until stop
+          producer.queue_size until stop
         end
       end
 
-      @threads_count.times { barrier << true }
+      threads_count.times { barrier << true }
       sleep(2)
       stop = true
       threads.each(&:join)
 
-      closer = Thread.new { @producer.close }
+      closer = Thread.new { producer.close }
 
       refute_nil(closer.join(5))
     end
   end
 
   context "when operations overlap so that one is always in progress" do
-    before { @consumer = rdkafka_consumer_config.consumer }
+    let(:consumer) { rdkafka_consumer_config.consumer }
 
-    after { @consumer.close unless @consumer.closed? }
+    # `let` is not thread-safe: build the consumer before the threads share it
+    before { consumer }
+
+    after { consumer.close unless consumer.closed? }
 
     it "does not start new operations while close waits" do
       threads = Array.new(2) do |i|
         Thread.new do
           sleep(0.025 * i)
 
-          loop { @consumer.poll(50) }
+          loop { consumer.poll(50) }
         rescue Rdkafka::ClosedConsumerError, Rdkafka::ClosedInnerError
           nil
         end
       end
 
       sleep(0.2)
-      closer = Thread.new { @consumer.close }
+      closer = Thread.new { consumer.close }
 
       refute_nil(closer.join(5))
       threads.each(&:join)
@@ -267,17 +285,20 @@ end
 # Separate describe block with real threads parked by TracePoint, to deliver an interrupt at an
 # exact point of `#with_inner`
 describe Rdkafka::NativeKafka, "#with_inner when the calling thread is interrupted" do
+  let(:producer) { rdkafka_producer_config.producer }
+  let(:release) { Queue.new }
+  let(:parked) { Queue.new }
+
   before do
     skip "TracePoint core method events need --debug on JRuby" if defined?(JRUBY_VERSION)
 
-    @producer = rdkafka_producer_config.producer
-    @release = Queue.new
-    @parked = Queue.new
-
-    @producer.queue_size
+    producer.queue_size
+    # `let` is not thread-safe: build the queues before the worker thread uses them
+    release
+    parked
   end
 
-  after { @producer.close unless @producer.nil? || @producer.closed? }
+  after { producer.close unless producer.closed? }
 
   # Runs `producer.queue_size` in a new thread and parks it when the given `Mutex#synchronize`
   # call that `#with_inner` makes starts (`:call`) or ends (`:return`): the first takes the lock
@@ -309,13 +330,13 @@ describe Rdkafka::NativeKafka, "#with_inner when the calling thread is interrupt
       calls += 1
       next unless calls == call
 
-      @parked << true
-      @release.pop
+      parked << true
+      release.pop
     end
 
     worker = Thread.new do
       Thread.stop
-      @producer.queue_size
+      producer.queue_size
     rescue
       nil
     end
@@ -324,17 +345,17 @@ describe Rdkafka::NativeKafka, "#with_inner when the calling thread is interrupt
     trace.enable
     worker.run
 
-    assert_same(true, @parked.pop(timeout: 5))
+    assert_same(true, parked.pop(timeout: 5))
 
     [worker, trace]
   end
 
   def assert_close_finishes(worker, trace)
-    @release << true
+    release << true
     worker.join(5)
     trace.disable
 
-    closer = Thread.new { @producer.close }
+    closer = Thread.new { producer.close }
 
     refute_nil(closer.join(5))
   ensure
@@ -390,20 +411,20 @@ end
 # Separate describe block: trap handlers run only on the main thread, so the example itself calls
 # `#with_inner` and a TracePoint sends the signal at an exact point of it
 describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" do
+  let(:producer) { rdkafka_producer_config.producer }
+  let(:trapped) { Class.new(StandardError) }
+
   before do
     skip "TracePoint core method events need --debug on JRuby" if defined?(JRUBY_VERSION)
 
-    @producer = rdkafka_producer_config.producer
-    @trapped = Class.new(StandardError)
-
-    @producer.queue_size
+    producer.queue_size
   end
 
-  after { @producer.close unless @producer.nil? || @producer.closed? }
+  after { producer.close unless producer.closed? }
 
   # Runs the block and raises from a `USR1` trap handler at each of the given matching events
   def trapped_at(events, calls, matches, before_signal: nil)
-    error = @trapped
+    error = trapped
     previous = trap("USR1") { raise error }
     seen = 0
 
@@ -429,7 +450,7 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
     matches = ->(tp) { tp.defined_class == klass && tp.method_id == method_id }
 
     trapped_at([event, :"c_#{event}"], calls, matches, before_signal: before_signal) do
-      @producer.queue_size
+      producer.queue_size
     end
   end
 
@@ -448,7 +469,7 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
     trapped_at([:line], (1..linenos.size).to_a, matches, &)
   end
 
-  def assert_close_finishes(client = @producer)
+  def assert_close_finishes(client = producer)
     closer = Thread.new { client.close }
 
     refute_nil(closer.join(5))
@@ -477,7 +498,7 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
       closer = nil
 
       wait_for_close = lambda do
-        closer = Thread.new { @producer.close }
+        closer = Thread.new { producer.close }
         sleep(0.01) until closer.status == "sleep"
       end
 
@@ -508,7 +529,7 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
   context "when it raises before the decrement and again after the retried decrement" do
     it "lets close finish" do
       lines_trapped(["@operations_in_progress -= 1", 1], ["released = true", 1]) do
-        @producer.queue_size
+        producer.queue_size
       end
 
       assert_close_finishes
@@ -517,25 +538,28 @@ describe Rdkafka::NativeKafka, "#with_inner when a signal trap handler raises" d
 
   # `Consumer#close` calls `#with_inner` while it holds the lock
   context "when the call holds the lock" do
-    before { @consumer = rdkafka_consumer_config.consumer }
+    let(:consumer) { rdkafka_consumer_config.consumer }
 
-    after { @consumer.close unless @consumer.closed? }
+    # Build it first: building runs `#with_inner`, which the traps below must not catch
+    before { consumer }
+
+    after { consumer.close unless consumer.closed? }
 
     context "when it raises after the decrement" do
       it "lets close finish" do
-        lines_trapped(["released = true", 0]) { @consumer.close }
+        lines_trapped(["released = true", 0]) { consumer.close }
 
-        assert_close_finishes(@consumer)
+        assert_close_finishes(consumer)
       end
     end
 
     context "when it raises before the decrement and again after the retried decrement" do
       it "lets close finish" do
         lines_trapped(["@operations_in_progress -= 1", 0], ["released = true", 1]) do
-          @consumer.close
+          consumer.close
         end
 
-        assert_close_finishes(@consumer)
+        assert_close_finishes(consumer)
       end
     end
   end

@@ -88,22 +88,22 @@ describe Rdkafka::RdkafkaError do
   end
 
   describe "#==" do
-    before { @error = described_class.new(10, "Error explanation") }
+    let(:error) { described_class.new(10, "Error explanation") }
 
     it "equals another error with the same content" do
-      assert_equal(described_class.new(10, "Error explanation"), @error)
+      assert_equal(described_class.new(10, "Error explanation"), error)
     end
 
     it "does not equal another error with a different error code" do
-      refute_equal(described_class.new(20, "Error explanation"), @error)
+      refute_equal(described_class.new(20, "Error explanation"), error)
     end
 
     it "does not equal another error with a different message" do
-      refute_equal(described_class.new(10, "Different error explanation"), @error)
+      refute_equal(described_class.new(10, "Different error explanation"), error)
     end
 
     it "does not equal another error with no message" do
-      refute_equal(described_class.new(10), @error)
+      refute_equal(described_class.new(10), error)
     end
 
     it "does not equal another error with a different instance name" do

@@ -73,7 +73,7 @@ jobs:
     # automatically
     runs-on: ubuntu-26.04-arm
     container:
-      image: ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 # renovate: ignore
+      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb # renovate: ignore
     steps:
       - name: Install build dependencies
         env:
@@ -173,7 +173,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: false
@@ -272,7 +272,7 @@ jobs:
           name: librdkafka-precompiled-ubuntu-aarch64-complementary
           path: ext/
       - name: Set up Ruby
-        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: false

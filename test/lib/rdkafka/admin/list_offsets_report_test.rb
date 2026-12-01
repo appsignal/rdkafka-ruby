@@ -3,10 +3,10 @@
 describe Rdkafka::Admin::ListOffsetsReport do
   describe "#initialize" do
     context "when result_infos is NULL" do
-      before { @report = described_class.new(result_infos: FFI::Pointer::NULL, result_count: 0) }
+      let(:report) { described_class.new(result_infos: FFI::Pointer::NULL, result_count: 0) }
 
       it "returns empty offsets" do
-        assert_equal([], @report.offsets)
+        assert_equal([], report.offsets)
       end
     end
 

@@ -1,34 +1,31 @@
 # frozen_string_literal: true
 
 describe Rdkafka::Admin::DeleteAclReport do
-  before do
-    @resource_name = TestTopics.unique
-    @resource_type = Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC
-    @resource_pattern_type = Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL
-    @principal = "User:anonymous"
-    @host = "*"
-    @operation = Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ
-    @permission_type = Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW
-    @delete_acl_ptr = FFI::Pointer::NULL
-    @report = build_report
-  end
+  let(:resource_name) { TestTopics.unique }
+  let(:resource_type) { Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC }
+  let(:resource_pattern_type) { Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL }
+  let(:principal) { "User:anonymous" }
+  let(:host) { "*" }
+  let(:operation) { Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ }
+  let(:permission_type) { Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW }
+  let(:delete_acl_ptr) { FFI::Pointer::NULL }
 
   after do
-    if @delete_acl_ptr != FFI::Pointer::NULL
-      Rdkafka::Bindings.rd_kafka_AclBinding_destroy(@delete_acl_ptr)
+    if delete_acl_ptr != FFI::Pointer::NULL
+      Rdkafka::Bindings.rd_kafka_AclBinding_destroy(delete_acl_ptr)
     end
   end
 
-  def build_report
+  let(:report) do
     error_buffer = FFI::MemoryPointer.from_string(" " * 256)
     delete_acl_ptr = Rdkafka::Bindings.rd_kafka_AclBinding_new(
-      @resource_type,
-      FFI::MemoryPointer.from_string(@resource_name),
-      @resource_pattern_type,
-      FFI::MemoryPointer.from_string(@principal),
-      FFI::MemoryPointer.from_string(@host),
-      @operation,
-      @permission_type,
+      resource_type,
+      FFI::MemoryPointer.from_string(resource_name),
+      resource_pattern_type,
+      FFI::MemoryPointer.from_string(principal),
+      FFI::MemoryPointer.from_string(host),
+      operation,
+      permission_type,
       error_buffer,
       256
     )
@@ -42,31 +39,31 @@ describe Rdkafka::Admin::DeleteAclReport do
   end
 
   it "gets deleted acl resource type as Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC" do
-    assert_equal(Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, @report.deleted_acls[0].matching_acl_resource_type)
+    assert_equal(Rdkafka::Bindings::RD_KAFKA_RESOURCE_TOPIC, report.deleted_acls[0].matching_acl_resource_type)
   end
 
   it "gets deleted acl resource name" do
-    assert_equal(@resource_name, @report.deleted_acls[0].matching_acl_resource_name)
+    assert_equal(resource_name, report.deleted_acls[0].matching_acl_resource_name)
   end
 
   it "gets deleted acl resource pattern type as Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL" do
-    assert_equal(Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL, @report.deleted_acls[0].matching_acl_resource_pattern_type)
-    assert_equal(Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL, @report.deleted_acls[0].matching_acl_pattern_type)
+    assert_equal(Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL, report.deleted_acls[0].matching_acl_resource_pattern_type)
+    assert_equal(Rdkafka::Bindings::RD_KAFKA_RESOURCE_PATTERN_LITERAL, report.deleted_acls[0].matching_acl_pattern_type)
   end
 
   it "gets deleted acl principal as User:anonymous" do
-    assert_equal("User:anonymous", @report.deleted_acls[0].matching_acl_principal)
+    assert_equal("User:anonymous", report.deleted_acls[0].matching_acl_principal)
   end
 
   it "gets deleted acl host as *" do
-    assert_equal("*", @report.deleted_acls[0].matching_acl_host)
+    assert_equal("*", report.deleted_acls[0].matching_acl_host)
   end
 
   it "gets deleted acl operation as Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ" do
-    assert_equal(Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ, @report.deleted_acls[0].matching_acl_operation)
+    assert_equal(Rdkafka::Bindings::RD_KAFKA_ACL_OPERATION_READ, report.deleted_acls[0].matching_acl_operation)
   end
 
   it "gets deleted acl permission_type as Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW" do
-    assert_equal(Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW, @report.deleted_acls[0].matching_acl_permission_type)
+    assert_equal(Rdkafka::Bindings::RD_KAFKA_ACL_PERMISSION_TYPE_ALLOW, report.deleted_acls[0].matching_acl_permission_type)
   end
 end

@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 describe Rdkafka::Consumer::Message do
-  before do
-    @native_client = new_native_client
-    @native_topic = new_native_topic(native_client: @native_client)
-    @payload = nil
-    @key = nil
+  let(:native_client) { new_native_client }
+  let(:native_topic) { new_native_topic(native_client: native_client) }
+  let(:payload) { nil }
+  let(:key) { nil }
 
+  before do
     # mock headers, because it produces 'segmentation fault' while settings or reading headers for
     # a message which is created from scratch
     #
@@ -23,71 +23,69 @@ describe Rdkafka::Consumer::Message do
   end
 
   after do
-    Rdkafka::Bindings.rd_kafka_destroy(@native_client)
+    Rdkafka::Bindings.rd_kafka_destroy(native_client)
   end
 
-  def build_native_message
+  let(:native_message) do
     Rdkafka::Bindings::Message.new.tap do |message|
-      message[:rkt] = @native_topic
+      message[:rkt] = native_topic
       message[:partition] = 3
       message[:offset] = 100
-      if @payload
-        ptr = FFI::MemoryPointer.new(:char, @payload.bytesize)
-        ptr.put_bytes(0, @payload)
+      if payload
+        ptr = FFI::MemoryPointer.new(:char, payload.bytesize)
+        ptr.put_bytes(0, payload)
         message[:payload] = ptr
-        message[:len] = @payload.bytesize
+        message[:len] = payload.bytesize
       end
-      if @key
-        ptr = FFI::MemoryPointer.new(:char, @key.bytesize)
-        ptr.put_bytes(0, @key)
+      if key
+        ptr = FFI::MemoryPointer.new(:char, key.bytesize)
+        ptr.put_bytes(0, key)
         message[:key] = ptr
-        message[:key_len] = @key.bytesize
+        message[:key_len] = key.bytesize
       end
     end
   end
 
-  def build_message
-    described_class.new(build_native_message)
-  end
+  subject { described_class.new(native_message) }
 
   it "has a topic" do
-    assert_equal("topic_name", build_message.topic)
+    assert_equal("topic_name", subject.topic)
   end
 
   it "has a partition" do
-    assert_equal(3, build_message.partition)
+    assert_equal(3, subject.partition)
   end
 
   context "payload" do
     it "has a nil payload when none is present" do
-      assert_nil(build_message.payload)
+      assert_nil(subject.payload)
     end
 
     context "present payload" do
-      before { @payload = "payload content" }
+      let(:payload) { "payload content" }
 
       it "has a payload" do
-        assert_equal("payload content", build_message.payload)
+        assert_equal("payload content", subject.payload)
       end
     end
   end
 
   context "key" do
     it "has a nil key when none is present" do
-      assert_nil(build_message.key)
+      assert_nil(subject.key)
     end
 
     context "present key" do
-      before { @key = "key content" }
+      let(:key) { "key content" }
 
       it "has a key" do
-        assert_equal("key content", build_message.key)
+        assert_equal("key content", subject.key)
       end
     end
   end
 
   it "has an offset" do
-    assert_equal(100, build_message.offset)
+    assert_equal(100, subject.offset)
   end
 
   describe "#timestamp" do
@@ -97,7 +95,7 @@ describe Rdkafka::Consumer::Message do
       end
 
       it "has a nil timestamp if not present" do
-        assert_nil(build_message.timestamp)
+        assert_nil(subject.timestamp)
       end
     end
 
@@ -107,47 +105,41 @@ describe Rdkafka::Consumer::Message do
       end
 
       it "has timestamp if present" do
-        assert_equal(Time.at(1505069646, 250_000), build_message.timestamp)
+        assert_equal(Time.at(1505069646, 250_000), subject.timestamp)
       end
     end
   end
 
   describe "#to_s" do
-    def build_message
-      super.tap { |message| message.stubs(:timestamp).returns(1000) }
-    end
+    before { subject.stubs(:timestamp).returns(1000) }
 
     it "has a human readable representation" do
       assert_equal(
         "<Message in 'topic_name' with key '', payload '', partition 3, offset 100, timestamp 1000>",
-        build_message.to_s
+        subject.to_s
       )
     end
 
     context "with key and payload" do
-      before do
-        @key = "key"
-        @payload = "payload"
-      end
+      let(:key) { "key" }
+      let(:payload) { "payload" }
 
       it "has a human readable representation" do
         assert_equal(
           "<Message in 'topic_name' with key 'key', payload 'payload', partition 3, offset 100, timestamp 1000>",
-          build_message.to_s
+          subject.to_s
         )
       end
     end
 
     context "with a very long key and payload" do
-      before do
-        @key = "k" * 100_000
-        @payload = "p" * 100_000
-      end
+      let(:key) { "k" * 100_000 }
+      let(:payload) { "p" * 100_000 }
 
       it "has a human readable representation" do
         assert_equal(
           "<Message in 'topic_name' with key 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk...', payload 'pppppppppppppppppppppppppppppppppppppppp...', partition 3, offset 100, timestamp 1000>",
-          build_message.to_s
+          subject.to_s
         )
       end
     end

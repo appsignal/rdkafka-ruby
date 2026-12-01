@@ -143,8 +143,8 @@ describe Rdkafka::Consumer::TopicPartitionList do
   end
 
   describe "#to_s" do
-    before do
-      @expected = if RUBY_VERSION >= "3.4.0"
+    let(:expected) do
+      if RUBY_VERSION >= "3.4.0"
         "<TopicPartitionList: {\"topic1\" => [<Partition 0>, <Partition 1>]}>"
       else
         "<TopicPartitionList: {\"topic1\"=>[<Partition 0>, <Partition 1>]}>"
@@ -155,13 +155,13 @@ describe Rdkafka::Consumer::TopicPartitionList do
       list = described_class.new
       list.add_topic("topic1", [0, 1])
 
-      assert_equal(@expected, list.to_s)
+      assert_equal(expected, list.to_s)
     end
   end
 
   describe "#==" do
-    before do
-      @list = described_class.new.tap do |list|
+    let(:list) do
+      described_class.new.tap do |list|
         list.add_topic("topic1", [0])
       end
     end
@@ -171,11 +171,11 @@ describe Rdkafka::Consumer::TopicPartitionList do
         list.add_topic("topic1", [0])
       end
 
-      assert_equal(other, @list)
+      assert_equal(other, list)
     end
 
     it "does not equal another partition with different content" do
-      refute_equal(described_class.new, @list)
+      refute_equal(described_class.new, list)
     end
   end
 
