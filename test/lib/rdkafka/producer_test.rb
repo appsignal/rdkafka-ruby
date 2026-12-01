@@ -2,16 +2,18 @@
 
 require "zlib"
 
-RSpec.describe Rdkafka::Producer do
-  let(:producer) { rdkafka_producer_config.producer }
-  let(:all_partitioners) { %w[random consistent consistent_random murmur2 murmur2_random fnv1a fnv1a_random] }
+describe Rdkafka::Producer do
   let(:producer) { rdkafka_producer_config.producer }
   let(:consumer) { rdkafka_consumer_config.consumer }
   let(:topic) { TestTopics.create }
   let(:topic_25) { TestTopics.create(partitions: 25) }
 
-  # Close the clients after each example. The shared registry-empty check lives in the global hook
-  # in spec_helper.
+  let(:all_partitioners) do
+    %w[random consistent consistent_random murmur2 murmur2_random fnv1a fnv1a_random]
+  end
+
+  # Close the clients after each test. The shared registry-empty check lives in the global hook
+  # in test_helper.
   after do
     producer.close
     consumer.close
@@ -31,7 +33,9 @@ RSpec.describe Rdkafka::Producer do
   end
 
   describe "#name" do
-    it { expect(producer.name).to include("rdkafka#producer-") }
+    it "includes the producer prefix" do
+      assert_includes(producer.name, "rdkafka#producer-")
+    end
   end
 
   describe "#produce when it raises after registering the delivery handle" do
@@ -48,49 +52,46 @@ RSpec.describe Rdkafka::Producer do
     it "removes the handle from the registry instead of orphaning it" do
       registry = Rdkafka::Producer::DeliveryHandle::REGISTRY
 
-      expect do
+      error = assert_raises(RuntimeError) do
         producer.produce(topic: "produce_test_topic", payload: "payload", headers: { "key" => exploding_value })
-      end.to raise_error(RuntimeError, "boom")
+      end
+      assert_equal("boom", error.message)
 
-      # The shared after hook also asserts this, but make the intent of this example explicit.
-      expect(registry).to be_empty
+      # The shared after hook also asserts this, but make the intent of this test explicit.
+      assert_empty(registry)
     end
   end
 
   describe "#produce with topic config alterations" do
     context "when config is not valid" do
       it "expect to raise error" do
-        expect do
+        assert_raises(Rdkafka::Config::ConfigError) do
           producer.produce(topic: "test", payload: "", topic_config: { invalid: "invalid" })
-        end.to raise_error(Rdkafka::Config::ConfigError)
+        end
       end
 
       it "expect to destroy the native topic config rather than leak it" do
-        created_conf = nil
+        real_destroy = Rdkafka::Bindings.method(:rd_kafka_topic_conf_destroy)
+        created_conf = Rdkafka::Bindings.rd_kafka_topic_conf_new
+        Rdkafka::Bindings.stubs(:rd_kafka_topic_conf_new).returns(created_conf)
+        Rdkafka::Bindings.expects(:rd_kafka_topic_conf_destroy).with(created_conf)
 
-        allow(Rdkafka::Bindings).to receive(:rd_kafka_topic_conf_new).and_wrap_original do |original|
-          created_conf = original.call
-        end
-        allow(Rdkafka::Bindings).to receive(:rd_kafka_topic_conf_destroy).and_call_original
-
-        expect do
+        assert_raises(Rdkafka::Config::ConfigError) do
           producer.produce(topic: "test", payload: "", topic_config: { invalid: "invalid" })
-        end.to raise_error(Rdkafka::Config::ConfigError)
-
-        expect(Rdkafka::Bindings).to have_received(:rd_kafka_topic_conf_destroy).with(created_conf)
+        end
+      ensure
+        real_destroy&.call(created_conf) if created_conf
       end
     end
 
     context "when config is valid" do
       it "expect to raise error" do
-        expect do
-          producer.produce(topic: "test", payload: "", topic_config: { acks: 1 }).wait
-        end.not_to raise_error
+        producer.produce(topic: "test", payload: "", topic_config: { acks: 1 }).wait
       end
 
       context "when alteration should change behavior" do
         # This is set incorrectly for a reason
-        # If alteration would not work, this will hang the spec suite
+        # If alteration would not work, this will hang the test suite
         let(:producer) do
           rdkafka_producer_config(
             "message.timeout.ms": 1_000_000,
@@ -99,7 +100,7 @@ RSpec.describe Rdkafka::Producer do
         end
 
         it "expect to give up on delivery fast based on alteration config" do
-          expect do
+          error = assert_raises(Rdkafka::RdkafkaError) do
             producer.produce(
               topic: "produce_config_test",
               payload: "test",
@@ -108,7 +109,8 @@ RSpec.describe Rdkafka::Producer do
                 "message.timeout.ms": 1
               }
             ).wait
-          end.to raise_error(Rdkafka::RdkafkaError, /msg_timed_out/)
+          end
+          assert_match(/msg_timed_out/, error.message)
         end
       end
     end
@@ -117,22 +119,18 @@ RSpec.describe Rdkafka::Producer do
   context "delivery callback" do
     context "with a proc/lambda" do
       it "sets the callback" do
-        expect {
-          producer.delivery_callback = lambda do |delivery_handle|
-          end
-        }.not_to raise_error
-        expect(producer.delivery_callback).to respond_to :call
+        producer.delivery_callback = lambda do |delivery_handle|
+        end
+
+        assert_respond_to(producer.delivery_callback, :call)
       end
 
       it "calls the callback when a message is delivered" do
         @callback_called = false
+        reports = []
 
         producer.delivery_callback = lambda do |report|
-          expect(report).not_to be_nil
-          expect(report.label).to eq "label"
-          expect(report.partition).to eq 1
-          expect(report.offset).to be >= 0
-          expect(report.topic_name).to eq topic
+          reports << report
           @callback_called = true
         end
 
@@ -144,7 +142,7 @@ RSpec.describe Rdkafka::Producer do
           label: "label"
         )
 
-        expect(handle.label).to eq "label"
+        assert_equal("label", handle.label)
 
         # Wait for it to be delivered
         handle.wait(max_wait_timeout_ms: 15_000)
@@ -153,7 +151,15 @@ RSpec.describe Rdkafka::Producer do
         producer.close
 
         # Callback should have been called
-        expect(@callback_called).to be true
+        assert_same(true, @callback_called)
+
+        report = reports.first
+
+        refute_nil(report)
+        assert_equal("label", report.label)
+        assert_equal(1, report.partition)
+        assert_operator(report.offset, :>=, 0)
+        assert_equal(topic, report.topic_name)
       end
 
       it "provides handle" do
@@ -174,7 +180,7 @@ RSpec.describe Rdkafka::Producer do
         # Join the producer thread.
         producer.close
 
-        expect(handle).to be @callback_handle
+        assert_same(@callback_handle, handle)
       end
     end
 
@@ -184,10 +190,10 @@ RSpec.describe Rdkafka::Producer do
           def call(stats)
           end
         end
-        expect {
-          producer.delivery_callback = callback.new
-        }.not_to raise_error
-        expect(producer.delivery_callback).to respond_to :call
+
+        producer.delivery_callback = callback.new
+
+        assert_respond_to(producer.delivery_callback, :call)
       end
 
       it "calls the callback when a message is delivered" do
@@ -217,22 +223,21 @@ RSpec.describe Rdkafka::Producer do
         producer.close
 
         # Callback should have been called
-        expect(called_report.first).not_to be_nil
-        expect(called_report.first.partition).to eq 1
-        expect(called_report.first.offset).to be >= 0
-        expect(called_report.first.topic_name).to eq topic
+        refute_nil(called_report.first)
+        assert_equal(1, called_report.first.partition)
+        assert_operator(called_report.first.offset, :>=, 0)
+        assert_equal(topic, called_report.first.topic_name)
       end
 
       it "reports the topic given to produce without reading it back from librdkafka" do
         called_report = []
         producer.delivery_callback = ->(report) { called_report << report }
-        allow(Rdkafka::Bindings).to receive(:rd_kafka_topic_name).and_call_original
+        Rdkafka::Bindings.expects(:rd_kafka_topic_name).never
 
         producer.produce(topic: topic, payload: "payload").wait(max_wait_timeout_ms: 15_000)
         producer.close
 
-        expect(called_report.first.topic_name).to be(topic)
-        expect(Rdkafka::Bindings).not_to have_received(:rd_kafka_topic_name)
+        assert_same(topic, called_report.first.topic_name)
       end
 
       it "provides handle" do
@@ -262,24 +267,25 @@ RSpec.describe Rdkafka::Producer do
         producer.close
 
         # Callback should have been called
-        expect(handle).to be callback_handles.first
+        assert_same(callback_handles.first, handle)
       end
     end
 
     it "does not accept a callback that's not callable" do
-      expect {
+      assert_raises(TypeError) do
         producer.delivery_callback = "a string"
-      }.to raise_error(TypeError)
+      end
     end
   end
 
   it "requires a topic" do
-    expect {
+    error = assert_raises(ArgumentError) do
       producer.produce(
         payload: "payload",
         key: "key"
       )
-    }.to raise_error ArgumentError, /missing keyword: :?topic/
+    end
+    assert_match(/missing keyword: :?topic/, error.message)
   end
 
   it "produces a message" do
@@ -292,16 +298,17 @@ RSpec.describe Rdkafka::Producer do
     )
 
     # Should be pending at first
-    expect(handle.pending?).to be true
-    expect(handle.label).to eq "label"
+    assert_same(true, handle.pending?)
+    assert_equal("label", handle.label)
 
     # Check delivery handle and report
     report = handle.wait(max_wait_timeout_ms: 30_000)
-    expect(handle.pending?).to be false
-    expect(report).not_to be_nil
-    expect(report.partition).to eq 1
-    expect(report.offset).to be >= 0
-    expect(report.label).to eq "label"
+
+    assert_same(false, handle.pending?)
+    refute_nil(report)
+    assert_equal(1, report.partition)
+    assert_operator(report.offset, :>=, 0)
+    assert_equal("label", report.label)
 
     # Flush and close producer
     producer.flush
@@ -313,10 +320,11 @@ RSpec.describe Rdkafka::Producer do
       delivery_report: report,
       consumer: consumer
     )
-    expect(message.partition).to eq 1
-    expect(message.payload).to eq "payload"
-    expect(message.key).to eq "key"
-    expect(message.timestamp).to be_within(10).of(Time.now)
+
+    assert_equal(1, message.partition)
+    assert_equal("payload", message.payload)
+    assert_equal("key", message.key)
+    assert_in_delta(Time.now, message.timestamp, 10)
   end
 
   it "carries the topic name via the handle topic attribute" do
@@ -330,8 +338,8 @@ RSpec.describe Rdkafka::Producer do
 
     # The topic name is carried via the handle's `topic` Ruby attribute set during produce,
     # so no per-message native copy is allocated on delivery
-    expect(handle.topic).to eq topic
-    expect(report.topic_name).to eq topic
+    assert_equal(topic, handle.topic)
+    assert_equal(topic, report.topic_name)
   end
 
   it "produces a message with a specified partition" do
@@ -350,8 +358,9 @@ RSpec.describe Rdkafka::Producer do
       delivery_report: report,
       consumer: consumer
     )
-    expect(message.partition).to eq 1
-    expect(message.key).to eq "key partition"
+
+    assert_equal(1, message.partition)
+    assert_equal("key partition", message.key)
   end
 
   it "produces a message to the same partition with a similar partition key" do
@@ -381,11 +390,11 @@ RSpec.describe Rdkafka::Producer do
       )
     end
 
-    expect(messages[0].partition).not_to eq(messages[2].partition)
-    expect(messages[1].partition).to eq(messages[2].partition)
-    expect(messages[0].key).to eq key
-    expect(messages[1].key).to be_nil
-    expect(messages[2].key).to eq key
+    refute_equal(messages[2].partition, messages[0].partition)
+    assert_equal(messages[2].partition, messages[1].partition)
+    assert_equal(key, messages[0].key)
+    assert_nil(messages[1].key)
+    assert_equal(key, messages[2].key)
   end
 
   it "produces a message with empty string without crashing" do
@@ -406,8 +415,8 @@ RSpec.describe Rdkafka::Producer do
       )
     end
 
-    expect(messages[0].partition).to be >= 0
-    expect(messages[0].key).to eq "a"
+    assert_operator(messages[0].partition, :>=, 0)
+    assert_equal("a", messages[0].key)
   end
 
   it "produces a message with utf-8 encoding" do
@@ -425,9 +434,9 @@ RSpec.describe Rdkafka::Producer do
       consumer: consumer
     )
 
-    expect(message.partition).to eq 1
-    expect(message.payload.force_encoding("utf-8")).to eq "Τη γλώσσα μου έδωσαν ελληνική"
-    expect(message.key).to eq "key utf8"
+    assert_equal(1, message.partition)
+    assert_equal("Τη γλώσσα μου έδωσαν ελληνική", message.payload.force_encoding("utf-8"))
+    assert_equal("key utf8", message.key)
   end
 
   it "produces a message with key and partition key" do
@@ -443,16 +452,17 @@ RSpec.describe Rdkafka::Producer do
     )
 
     # Should be pending at first
-    expect(handle.pending?).to be true
-    expect(handle.label).to eq "label"
+    assert_same(true, handle.pending?)
+    assert_equal("label", handle.label)
 
     # Check delivery handle and report
     report = handle.wait(max_wait_timeout_ms: 30_000)
-    expect(handle.pending?).to be false
-    expect(report).not_to be_nil
-    expect(report.partition).to eq 0
-    expect(report.offset).to be >= 0
-    expect(report.label).to eq "label"
+
+    assert_same(false, handle.pending?)
+    refute_nil(report)
+    assert_equal(0, report.partition)
+    assert_operator(report.offset, :>=, 0)
+    assert_equal("label", report.label)
 
     # Flush and close producer
     producer.flush
@@ -464,10 +474,11 @@ RSpec.describe Rdkafka::Producer do
       delivery_report: report,
       consumer: consumer
     )
-    expect(message.partition).to eq 0
-    expect(message.payload).to eq "payload"
-    expect(message.key).to eq "key"
-    expect(message.timestamp).to be_within(10).of(Time.now)
+
+    assert_equal(0, message.partition)
+    assert_equal("payload", message.payload)
+    assert_equal("key", message.key)
+    assert_in_delta(Time.now, message.timestamp, 10)
   end
 
   describe "delivery report persistence status, latency and broker" do
@@ -478,13 +489,13 @@ RSpec.describe Rdkafka::Producer do
     it "reports a persisted message, its latency and the partition leader via #wait" do
       report = producer.produce(topic: topic, payload: "payload", partition: 0).wait(max_wait_timeout_ms: 15_000)
 
-      expect(report.status).to eq(Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_PERSISTED)
-      expect(report).to be_persisted
-      expect(report).not_to be_possibly_persisted
-      expect(report).not_to be_not_persisted
-      expect(report.latency).to be_a(Integer)
-      expect(report.latency).to be > 0
-      expect(report.broker_id).to eq(leader_id)
+      assert_equal(Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_PERSISTED, report.status)
+      assert_predicate(report, :persisted?)
+      refute_predicate(report, :possibly_persisted?)
+      refute_predicate(report, :not_persisted?)
+      assert_kind_of(Integer, report.latency)
+      assert_operator(report.latency, :>, 0)
+      assert_equal(leader_id, report.broker_id)
     end
 
     it "passes the same values to the delivery callback" do
@@ -494,10 +505,10 @@ RSpec.describe Rdkafka::Producer do
       report = producer.produce(topic: topic, payload: "payload", partition: 0).wait(max_wait_timeout_ms: 15_000)
       producer.flush
 
-      expect(callback_reports.size).to eq(1)
-      expect(callback_reports.first.status).to eq(Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_PERSISTED)
-      expect(callback_reports.first.latency).to eq(report.latency)
-      expect(callback_reports.first.broker_id).to eq(report.broker_id)
+      assert_equal(1, callback_reports.size)
+      assert_equal(Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_PERSISTED, callback_reports.first.status)
+      assert_equal(report.latency, callback_reports.first.latency)
+      assert_equal(report.broker_id, callback_reports.first.broker_id)
     end
   end
 
@@ -507,14 +518,14 @@ RSpec.describe Rdkafka::Producer do
     let(:topic) { TestTopics.create(config: { "retention.ms" => "-1" }) }
 
     it "raises a type error if not nil, integer or time" do
-      expect {
+      assert_raises(TypeError) do
         producer.produce(
           topic: topic,
           payload: "payload timestamp",
           key: "key timestamp",
           timestamp: "10101010"
         )
-      }.to raise_error TypeError
+      end
     end
 
     it "produces a message with an integer timestamp" do
@@ -532,9 +543,9 @@ RSpec.describe Rdkafka::Producer do
         delivery_report: report
       )
 
-      expect(message.partition).to eq 2
-      expect(message.key).to eq "key timestamp"
-      expect(message.timestamp).to eq Time.at(1505069646, 252_000)
+      assert_equal(2, message.partition)
+      assert_equal("key timestamp", message.key)
+      assert_equal(Time.at(1505069646, 252_000), message.timestamp)
     end
 
     it "produces a message with a time timestamp" do
@@ -552,9 +563,9 @@ RSpec.describe Rdkafka::Producer do
         delivery_report: report
       )
 
-      expect(message.partition).to eq 2
-      expect(message.key).to eq "key timestamp"
-      expect(message.timestamp).to eq Time.at(1505069646, 353_000)
+      assert_equal(2, message.partition)
+      assert_equal("key timestamp", message.key)
+      assert_equal(Time.at(1505069646, 353_000), message.timestamp)
     end
   end
 
@@ -572,8 +583,8 @@ RSpec.describe Rdkafka::Producer do
       consumer: consumer
     )
 
-    expect(message.key).to be_nil
-    expect(message.payload).to eq "payload no key"
+    assert_nil(message.key)
+    assert_equal("payload no key", message.payload)
   end
 
   it "produces a message with nil payload" do
@@ -590,8 +601,8 @@ RSpec.describe Rdkafka::Producer do
       consumer: consumer
     )
 
-    expect(message.key).to eq "key no payload"
-    expect(message.payload).to be_nil
+    assert_equal("key no payload", message.key)
+    assert_nil(message.payload)
   end
 
   it "produces a message with headers" do
@@ -610,11 +621,11 @@ RSpec.describe Rdkafka::Producer do
       consumer: consumer
     )
 
-    expect(message.payload).to eq "payload headers"
-    expect(message.key).to eq "key headers"
-    expect(message.headers["foo"]).to eq "bar"
-    expect(message.headers["baz"]).to eq "foobar"
-    expect(message.headers["foobar"]).to be_nil
+    assert_equal("payload headers", message.payload)
+    assert_equal("key headers", message.key)
+    assert_equal("bar", message.headers["foo"])
+    assert_equal("foobar", message.headers["baz"])
+    assert_nil(message.headers["foobar"])
   end
 
   it "produces a message with empty headers" do
@@ -633,9 +644,9 @@ RSpec.describe Rdkafka::Producer do
       consumer: consumer
     )
 
-    expect(message.payload).to eq "payload headers"
-    expect(message.key).to eq "key headers"
-    expect(message.headers).to be_empty
+    assert_equal("payload headers", message.payload)
+    assert_equal("key headers", message.key)
+    assert_empty(message.headers)
   end
 
   it "produces message that aren't waited for and not crash" do
@@ -659,7 +670,9 @@ RSpec.describe Rdkafka::Producer do
     end
   end
 
-  it "produces a message in a forked process", skip: defined?(JRUBY_VERSION) && "Kernel#fork is not available" do
+  it "produces a message in a forked process" do
+    skip "Kernel#fork is not available" if defined?(JRUBY_VERSION)
+
     # Fork, produce a message, send the report over a pipe and
     # wait for and check the message in the main process.
     # Force topic creation before forking
@@ -709,12 +722,15 @@ RSpec.describe Rdkafka::Producer do
       delivery_report: report,
       consumer: consumer
     )
-    expect(message.partition).to eq 0
-    expect(message.payload).to eq "payload-forked"
-    expect(message.key).to eq "key-forked"
+
+    assert_equal(0, message.partition)
+    assert_equal("payload-forked", message.payload)
+    assert_equal("key-forked", message.key)
   end
 
-  it "treats a producer inherited across fork as closed in the child, leaving teardown to the parent", skip: defined?(JRUBY_VERSION) && "Kernel#fork is not available" do
+  it "treats a producer inherited across fork as closed in the child, leaving teardown to the parent" do
+    skip "Kernel#fork is not available" if defined?(JRUBY_VERSION)
+
     # librdkafka is not fork-safe: `fork` copies only the calling thread, so the background threads
     # backing this handle do not exist in the child. An inherited handle must therefore report as
     # closed in the child and `#close` must be a no-op there - never calling `rd_kafka_destroy` on
@@ -732,24 +748,24 @@ RSpec.describe Rdkafka::Producer do
 
     _, status = Process.wait2(pid)
 
-    expect(status.signaled?).to be(false) # a SIGSEGV here would mean the guard let the child destroy the handle
-    expect(status.exitstatus).to eq(0)
+    assert_same(false, status.signaled?) # a SIGSEGV here would mean the guard let the child destroy the handle
+    assert_equal(0, status.exitstatus)
 
     # The parent created the handle, so it is unaffected: still open and usable (a call that
     # dereferences the inner handle keeps working).
-    expect(producer.closed?).to be(false)
-    expect(producer.name).to start_with("rdkafka#producer-")
+    assert_same(false, producer.closed?)
+    assert(producer.name.start_with?("rdkafka#producer-"))
   end
 
   it "raises an error when producing fails" do
-    expect(Rdkafka::Bindings).to receive(:rd_kafka_producev).and_return(20)
+    Rdkafka::Bindings.expects(:rd_kafka_producev).returns(20)
 
-    expect {
+    assert_raises(Rdkafka::RdkafkaError) do
       producer.produce(
         topic: topic,
         key: "key error"
       )
-    }.to raise_error Rdkafka::RdkafkaError
+    end
   end
 
   context "when the delivery report is not ready yet" do
@@ -768,13 +784,14 @@ RSpec.describe Rdkafka::Producer do
         key: "key timeout"
       )
 
-      expect {
+      assert_raises(Rdkafka::Producer::DeliveryHandle::WaitTimeoutError) do
         handle.wait(max_wait_timeout_ms: 0)
-      }.to raise_error Rdkafka::Producer::DeliveryHandle::WaitTimeoutError
+      end
 
       # Drain the handle so it does not stay in the registry
       report = handle.wait(max_wait_timeout_ms: 10_000, raise_response_error: false)
-      expect(report.error.code).to eq(:msg_timed_out)
+
+      assert_equal(:msg_timed_out, report.error.code)
     end
   end
 
@@ -793,7 +810,7 @@ RSpec.describe Rdkafka::Producer do
       metadata: nil
     }.each do |method, args|
       it "raises an exception if #{method} is called" do
-        expect {
+        error = assert_raises(Rdkafka::ClosedProducerError) do
           if args == :no_args
             producer.public_send(method)
           elsif args.is_a?(Hash)
@@ -801,7 +818,8 @@ RSpec.describe Rdkafka::Producer do
           else
             producer.public_send(method, args)
           end
-        }.to raise_exception(Rdkafka::ClosedProducerError, /#{method}/)
+        end
+        assert_match(/#{method}/, error.message)
       end
     end
   end
@@ -818,8 +836,9 @@ RSpec.describe Rdkafka::Producer do
       handler = producer.produce(topic: topic, payload: nil, label: "na")
       # Wait for the async callbacks and delivery registry to update
       sleep(2)
-      expect(handler.create_result.error).to be_a(Rdkafka::RdkafkaError)
-      expect(handler.create_result.label).to eq("na")
+
+      assert_kind_of(Rdkafka::RdkafkaError, handler.create_result.error)
+      assert_equal("na", handler.create_result.label)
     end
 
     it "reports the message as not persisted with no broker" do
@@ -828,9 +847,9 @@ RSpec.describe Rdkafka::Producer do
       sleep(2)
       report = handler.create_result
 
-      expect(report.status).to eq(Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_NOT_PERSISTED)
-      expect(report).to be_not_persisted
-      expect(report.broker_id).to be_nil
+      assert_equal(Rdkafka::Bindings::RD_KAFKA_MSG_STATUS_NOT_PERSISTED, report.status)
+      assert_predicate(report, :not_persisted?)
+      assert_nil(report.broker_id)
     end
   end
 
@@ -847,9 +866,10 @@ RSpec.describe Rdkafka::Producer do
       handler = producer.produce(topic: TestTopics.non_existing, payload: nil, label: "na")
       # Wait for the async callbacks and delivery registry to update
       sleep(2)
-      expect(handler.create_result.error).to be_a(Rdkafka::RdkafkaError)
-      expect(handler.create_result.error.code).to eq(:msg_timed_out)
-      expect(handler.create_result.label).to eq("na")
+
+      assert_kind_of(Rdkafka::RdkafkaError, handler.create_result.error)
+      assert_equal(:msg_timed_out, handler.create_result.error.code)
+      assert_equal("na", handler.create_result.label)
     end
   end
 
@@ -858,40 +878,41 @@ RSpec.describe Rdkafka::Producer do
       # Force topic creation before querying metadata
       created_topic = TestTopics.create
       result = producer.metadata.topics.map { |t| t[:topic_name] }
-      expect(result).to include(created_topic)
+
+      assert_includes(result, created_topic)
     end
 
     it "returns metadata for the given topic" do
       created_topic = TestTopics.create
-      expect(producer.metadata(created_topic).topics.first[:topic_name]).to eq(created_topic)
+
+      assert_equal(created_topic, producer.metadata(created_topic).topics.first[:topic_name])
     end
   end
 
   describe "deprecated partitions_count names" do
-    let!(:original_cache) { described_class.partition_count_cache }
-
-    after { described_class.partition_count_cache = original_cache }
-
     # Enabled so a `deprecate_constant` warning would show; Ruby 3.3 has no Warning.categories,
-    # so the spec helper leaves deprecation warnings off
-    around do |example|
-      deprecated = Warning[:deprecated]
+    # so the test helper leaves deprecation warnings off
+    before do
+      @original_cache = described_class.partition_count_cache
+      @deprecated = Warning[:deprecated]
       Warning[:deprecated] = true
-      example.run
-    ensure
-      Warning[:deprecated] = deprecated
+    end
+
+    after do
+      Warning[:deprecated] = @deprecated
+      described_class.partition_count_cache = @original_cache
     end
 
     it "keeps PartitionsCountCache as an alias of PartitionCountCache without a warning" do
-      expect(Warning).not_to receive(:warn)
+      Warning.expects(:warn).never
 
-      expect(described_class::PartitionsCountCache).to be(described_class::PartitionCountCache)
+      assert_same(described_class::PartitionCountCache, described_class::PartitionsCountCache)
     end
 
     it "keeps PartitionsCountCache defined" do
-      expect(defined?(described_class::PartitionsCountCache)).to eq("constant")
-      expect(described_class.const_defined?(:PartitionsCountCache)).to be(true)
-      expect(described_class.constants).to include(:PartitionsCountCache)
+      assert_equal("constant", defined?(described_class::PartitionsCountCache))
+      assert_same(true, described_class.const_defined?(:PartitionsCountCache))
+      assert_includes(described_class.constants, :PartitionsCountCache)
     end
 
     it "reopens the live cache class when PartitionsCountCache is reopened" do
@@ -903,32 +924,35 @@ RSpec.describe Rdkafka::Producer do
         end
       RUBY
 
-      expect(original_cache.reopened?).to be(true)
+      assert_same(true, @original_cache.reopened?)
     ensure
       described_class::PartitionCountCache.remove_method(:reopened?)
     end
 
     it "returns the partition count cache from .partitions_count_cache with a warning" do
-      expect(described_class).to receive(:warn).with(/DEPRECATION WARNING: .*partitions_count_cache is deprecated/)
+      described_class.expects(:warn).with(regexp_matches(/DEPRECATION WARNING: .*partitions_count_cache is deprecated/))
 
-      expect(described_class.partitions_count_cache).to be(original_cache)
+      assert_same(@original_cache, described_class.partitions_count_cache)
     end
 
     it "sets the partition count cache via .partitions_count_cache= with a warning" do
       cache = described_class::PartitionCountCache.new
 
-      expect(described_class).to receive(:warn).with(/DEPRECATION WARNING: .*partitions_count_cache= is deprecated/)
+      described_class.expects(:warn).with(regexp_matches(/DEPRECATION WARNING: .*partitions_count_cache= is deprecated/))
 
       described_class.partitions_count_cache = cache
-      expect(described_class.partition_count_cache).to be(cache)
+
+      assert_same(cache, described_class.partition_count_cache)
     end
   end
 
   describe "#partition_count" do
-    it { expect(producer.partition_count(TestTopics.example_topic)).to eq(1) }
+    it "returns the partition count of the topic" do
+      assert_equal(1, producer.partition_count(TestTopics.example_topic))
+    end
 
     it "does not use the deprecated partition count cache names" do
-      expect(described_class).not_to receive(:warn)
+      described_class.expects(:warn).never
 
       producer.partition_count(TestTopics.example_topic)
     end
@@ -936,56 +960,57 @@ RSpec.describe Rdkafka::Producer do
     context "when the partition count value is already cached" do
       before do
         producer.partition_count(TestTopics.example_topic)
-        allow(::Rdkafka::Metadata).to receive(:new).and_call_original
       end
 
       it "expect not to query it again" do
+        ::Rdkafka::Metadata.expects(:new).never
+
         producer.partition_count(TestTopics.example_topic)
-        expect(::Rdkafka::Metadata).not_to have_received(:new)
       end
     end
 
     context "when the partition count value was cached but time expired" do
       before do
         ::Rdkafka::Producer.partition_count_cache = Rdkafka::Producer::PartitionCountCache.new
-        allow(::Rdkafka::Metadata).to receive(:new).and_call_original
       end
 
       it "expect to query it again" do
+        metadata = producer.metadata(TestTopics.example_topic)
+        ::Rdkafka::Metadata.expects(:new).at_least_once.returns(metadata)
+
         producer.partition_count(TestTopics.example_topic)
-        expect(::Rdkafka::Metadata).to have_received(:new)
       end
     end
 
     context "when the partition count value was cached and time did not expire" do
       before do
-        allow(::Process).to receive(:clock_gettime).and_return(0, 29.001)
+        ::Process.stubs(:clock_gettime).returns(0, 29.001)
         producer.partition_count(TestTopics.example_topic)
-        allow(::Rdkafka::Metadata).to receive(:new).and_call_original
       end
 
       it "expect not to query it again" do
+        ::Rdkafka::Metadata.expects(:new).never
+
         producer.partition_count(TestTopics.example_topic)
-        expect(::Rdkafka::Metadata).not_to have_received(:new)
       end
     end
 
     context "when the cached count expired and the cluster is unreachable" do
       let(:cache) { Rdkafka::Producer::PartitionCountCache.new(ttl_ms: 1) }
-      let!(:original_cache) { ::Rdkafka::Producer.partition_count_cache }
-
-      after { ::Rdkafka::Producer.partition_count_cache = original_cache }
 
       before do
+        @original_cache = ::Rdkafka::Producer.partition_count_cache
         ::Rdkafka::Producer.partition_count_cache = cache
         cache.set(TestTopics.example_topic, 3)
         sleep(0.1)
         # code -195 == transport, what an unreachable cluster reports
-        allow(::Rdkafka::Metadata).to receive(:new).and_raise(Rdkafka::RdkafkaError.new(-195))
+        ::Rdkafka::Metadata.stubs(:new).raises(Rdkafka::RdkafkaError.new(-195))
       end
 
+      after { ::Rdkafka::Producer.partition_count_cache = @original_cache }
+
       it "returns the last known count" do
-        expect(producer.partition_count(TestTopics.example_topic)).to eq(3)
+        assert_equal(3, producer.partition_count(TestTopics.example_topic))
       end
     end
 
@@ -994,22 +1019,23 @@ RSpec.describe Rdkafka::Producer do
 
       before do
         ::Rdkafka::Producer.partition_count_cache = Rdkafka::Producer::PartitionCountCache.new
-        # Force the metadata lookup to report the topic as missing regardless of broker
-        # auto-create behavior, so we exercise the unknown_topic_or_part path deterministically
-        # (code 3 == unknown_topic_or_part).
-        allow(::Rdkafka::Metadata).to receive(:new).and_raise(Rdkafka::RdkafkaError.new(3))
       end
 
       it "returns RD_KAFKA_PARTITION_UA" do
-        expect(producer.partition_count(missing_topic)).to eq(Rdkafka::Bindings::RD_KAFKA_PARTITION_UA)
+        # Force the metadata lookup to report the topic as missing regardless of broker
+        # auto-create behavior, so we exercise the unknown_topic_or_part path deterministically
+        # (code 3 == unknown_topic_or_part).
+        ::Rdkafka::Metadata.stubs(:new).raises(Rdkafka::RdkafkaError.new(3))
+
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_PARTITION_UA, producer.partition_count(missing_topic))
       end
 
       it "caches the negative result so a missing topic is not re-queried on every call" do
-        producer.partition_count(missing_topic)
-        producer.partition_count(missing_topic)
-
         # With the negative result cached, the metadata lookup runs only once.
-        expect(::Rdkafka::Metadata).to have_received(:new).once
+        ::Rdkafka::Metadata.expects(:new).once.raises(Rdkafka::RdkafkaError.new(3))
+
+        producer.partition_count(missing_topic)
+        producer.partition_count(missing_topic)
       end
     end
   end
@@ -1019,24 +1045,32 @@ RSpec.describe Rdkafka::Producer do
 
     describe "metadata initialization recovery" do
       context "when all good" do
-        it { expect(partition_count).to eq(1) }
+        it "returns the partition count" do
+          assert_equal(1, partition_count)
+        end
       end
 
       context "when we fail for the first time with handled error" do
+        # Mocha cannot run code when a stub is called, so the real binding runs inside the `with`
+        # matcher block on the retry; it fills the metadata out-parameter and returns 0.
         before do
+          real_metadata = Rdkafka::Bindings.method(:rd_kafka_metadata)
           raised = false
 
-          allow(Rdkafka::Bindings).to receive(:rd_kafka_metadata).and_wrap_original do |m, *args|
+          Rdkafka::Bindings.stubs(:rd_kafka_metadata).returns(-185).then.returns(0).with do |*args|
             if raised
-              m.call(*args)
+              real_metadata.call(*args)
             else
               raised = true
-              -185
             end
+
+            true
           end
         end
 
-        it { expect(partition_count).to eq(1) }
+        it "returns the partition count" do
+          assert_equal(1, partition_count)
+        end
       end
     end
   end
@@ -1050,7 +1084,7 @@ RSpec.describe Rdkafka::Producer do
         headers: {}
       )
 
-      expect(producer.flush(5_000)).to be(true)
+      assert_same(true, producer.flush(5_000))
     end
 
     context "when it cannot flush due to a timeout" do
@@ -1075,29 +1109,32 @@ RSpec.describe Rdkafka::Producer do
           headers: {}
         )
 
-        expect(producer.flush(1_000)).to be(false)
+        assert_same(false, producer.flush(1_000))
       end
     end
 
     context "when there is a different error" do
-      before { allow(Rdkafka::Bindings).to receive(:rd_kafka_flush).and_return(-199) }
+      before { Rdkafka::Bindings.stubs(:rd_kafka_flush).returns(-199) }
 
       it "raises it" do
-        expect { producer.flush }.to raise_error(Rdkafka::RdkafkaError)
+        assert_raises(Rdkafka::RdkafkaError) { producer.flush }
       end
     end
   end
 
   describe "#purge" do
     context "when no outgoing messages" do
-      it { expect(producer.purge).to be(true) }
+      it "returns true" do
+        assert_same(true, producer.purge)
+      end
     end
 
     context "when librdkafka purge returns an error" do
-      before { expect(Rdkafka::Bindings).to receive(:rd_kafka_purge).and_return(-153) }
+      before { Rdkafka::Bindings.expects(:rd_kafka_purge).returns(-153) }
 
       it "expect to raise an error" do
-        expect { producer.purge }.to raise_error(Rdkafka::RdkafkaError, /retry/)
+        error = assert_raises(Rdkafka::RdkafkaError) { producer.purge }
+        assert_match(/retry/, error.message)
       end
     end
 
@@ -1115,8 +1152,8 @@ RSpec.describe Rdkafka::Producer do
           payload: "payload headers"
         )
 
-        expect(producer.purge).to be(true)
-        expect(producer.flush(1_000)).to be(true)
+        assert_same(true, producer.purge)
+        assert_same(true, producer.flush(1_000))
       end
 
       it "materializes the delivery handles" do
@@ -1125,19 +1162,18 @@ RSpec.describe Rdkafka::Producer do
           payload: "payload headers"
         )
 
-        expect(producer.purge).to be(true)
+        assert_same(true, producer.purge)
 
-        expect { handle.wait }.to raise_error(Rdkafka::RdkafkaError, /purge_queue/)
+        error = assert_raises(Rdkafka::RdkafkaError) { handle.wait }
+        assert_match(/purge_queue/, error.message)
       end
 
       context "when using delivery_callback" do
-        let(:delivery_reports) { [] }
-
-        let(:delivery_callback) do
-          ->(delivery_report) { delivery_reports << delivery_report }
+        before do
+          @delivery_reports = []
+          delivery_reports = @delivery_reports
+          producer.delivery_callback = ->(delivery_report) { delivery_reports << delivery_report }
         end
-
-        before { producer.delivery_callback = delivery_callback }
 
         it "runs the callback" do
           producer.produce(
@@ -1145,9 +1181,9 @@ RSpec.describe Rdkafka::Producer do
             payload: "payload headers"
           )
 
-          expect(producer.purge).to be(true)
+          assert_same(true, producer.purge)
           # queue purge
-          expect(delivery_reports[0].error).to eq(-152)
+          assert_equal(-152, @delivery_reports[0].error)
         end
       end
     end
@@ -1155,7 +1191,7 @@ RSpec.describe Rdkafka::Producer do
 
   describe "#queue_size" do
     it "returns 0 when there are no pending messages" do
-      expect(producer.queue_size).to eq(0)
+      assert_equal(0, producer.queue_size)
     end
 
     it "returns a positive number when there are pending messages" do
@@ -1177,7 +1213,8 @@ RSpec.describe Rdkafka::Producer do
         sleep(0.1)
 
         queue_size = slow_producer.queue_size
-        expect(queue_size).to be > 0
+
+        assert_operator(queue_size, :>, 0)
       ensure
         slow_producer.close
       end
@@ -1191,16 +1228,16 @@ RSpec.describe Rdkafka::Producer do
 
       producer.flush(5_000)
 
-      expect(producer.queue_size).to eq(0)
+      assert_equal(0, producer.queue_size)
     end
 
     describe "#queue_length alias" do
       it "is an alias for queue_size" do
-        expect(producer.method(:queue_length)).to eq(producer.method(:queue_size))
+        assert_equal(producer.method(:queue_size), producer.method(:queue_length))
       end
 
       it "returns the same value as queue_size" do
-        expect(producer.queue_length).to eq(producer.queue_size)
+        assert_equal(producer.queue_size, producer.queue_length)
       end
     end
   end
@@ -1213,36 +1250,38 @@ RSpec.describe Rdkafka::Producer do
           lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
           principal_name: "kafka-cluster"
         )
-        expect(response).to eq(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE)
+
+        assert_equal(Rdkafka::Bindings::RD_KAFKA_RESP_ERR__STATE, response)
       end
     end
 
     context "when sasl configured" do
-      before do
-        $producer_sasl = rdkafka_producer_config(
+      let(:producer_sasl) do
+        rdkafka_producer_config(
           "security.protocol": "sasl_ssl",
           "sasl.mechanisms": "OAUTHBEARER"
         ).producer
       end
 
       after do
-        $producer_sasl.close
+        producer_sasl.close
       end
 
       context "without extensions" do
         it "succeeds" do
-          response = $producer_sasl.oauthbearer_set_token(
+          response = producer_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster"
           )
-          expect(response).to eq(0)
+
+          assert_equal(0, response)
         end
       end
 
       context "with extensions" do
         it "succeeds" do
-          response = $producer_sasl.oauthbearer_set_token(
+          response = producer_sasl.oauthbearer_set_token(
             token: "foo",
             lifetime_ms: Time.now.to_i * 1000 + 900 * 1000,
             principal_name: "kafka-cluster",
@@ -1250,7 +1289,8 @@ RSpec.describe Rdkafka::Producer do
               "foo" => "bar"
             }
           )
-          expect(response).to eq(0)
+
+          assert_equal(0, response)
         end
       end
     end
@@ -1270,10 +1310,11 @@ RSpec.describe Rdkafka::Producer do
       ).wait
 
       message = wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      expect(message).to be
-      expect(message.key).to eq("key headers")
-      expect(message.headers["type"]).to eq("String")
-      expect(message.headers["version"]).to eq(["2.1.3", "2.1.4"])
+
+      assert(message)
+      assert_equal("key headers", message.key)
+      assert_equal("String", message.headers["type"])
+      assert_equal(["2.1.3", "2.1.4"], message.headers["version"])
     end
 
     it "produces a message with single value headers" do
@@ -1289,21 +1330,20 @@ RSpec.describe Rdkafka::Producer do
       ).wait
 
       message = wait_for_message(topic: topic, consumer: consumer, delivery_report: report)
-      expect(message).to be
-      expect(message.key).to eq("key headers")
-      expect(message.headers["type"]).to eq("String")
-      expect(message.headers["version"]).to eq("2.1.3")
+
+      assert(message)
+      assert_equal("key headers", message.key)
+      assert_equal("String", message.headers["type"])
+      assert_equal("2.1.3", message.headers["version"])
     end
   end
 
   describe "with active statistics callback" do
-    let(:producer) do
-      rdkafka_producer_config("statistics.interval.ms": 1_000).producer
-    end
+    let(:producer) { rdkafka_producer_config("statistics.interval.ms": 1_000).producer }
 
-    let(:count_cache_hash) { described_class.partition_count_cache.to_h }
-    let(:pre_statistics_ttl) { count_cache_hash.fetch(topic, [])[0] }
-    let(:post_statistics_ttl) { count_cache_hash.fetch(topic, [])[0] }
+    def cached_ttl
+      described_class.partition_count_cache.to_h.fetch(topic, [])[0]
+    end
 
     context "when using partition key" do
       before do
@@ -1320,16 +1360,16 @@ RSpec.describe Rdkafka::Producer do
           partition_key: "test"
         ).wait
 
-        pre_statistics_ttl
+        @pre_statistics_ttl = cached_ttl
 
         # We wait to make sure that statistics are triggered and that there is a refresh
         sleep(1.5)
 
-        post_statistics_ttl
+        @post_statistics_ttl = cached_ttl
       end
 
       it "expect to update ttl on the partitions count cache via statistics" do
-        expect(pre_statistics_ttl).to be < post_statistics_ttl
+        assert_operator(@pre_statistics_ttl, :<, @post_statistics_ttl)
       end
     end
 
@@ -1352,7 +1392,7 @@ RSpec.describe Rdkafka::Producer do
         # regardless of how long the produce took. Setting the callback earlier is
         # racy - a stats tick (interval 1s) firing during a slow produce would
         # populate the cache before `pre` is read.
-        pre_statistics_ttl
+        @pre_statistics_ttl = cached_ttl
 
         Rdkafka::Config.statistics_callback = ->(*) {}
 
@@ -1360,24 +1400,22 @@ RSpec.describe Rdkafka::Producer do
         sleep(1.5)
 
         # This will anyhow be populated from statistic
-        post_statistics_ttl
+        @post_statistics_ttl = cached_ttl
       end
 
       it "expect not to update ttl on the partitions count cache via blocking but via use stats" do
-        expect(pre_statistics_ttl).to be_nil
-        expect(post_statistics_ttl).not_to be_nil
+        assert_nil(@pre_statistics_ttl)
+        refute_nil(@post_statistics_ttl)
       end
     end
   end
 
   describe "without active statistics callback" do
-    let(:producer) do
-      rdkafka_producer_config("statistics.interval.ms": 1_000).producer
-    end
+    let(:producer) { rdkafka_producer_config("statistics.interval.ms": 1_000).producer }
 
-    let(:count_cache_hash) { described_class.partition_count_cache.to_h }
-    let(:pre_statistics_ttl) { count_cache_hash.fetch(topic, [])[0] }
-    let(:post_statistics_ttl) { count_cache_hash.fetch(topic, [])[0] }
+    def cached_ttl
+      described_class.partition_count_cache.to_h.fetch(topic, [])[0]
+    end
 
     context "when using partition key" do
       before do
@@ -1388,16 +1426,16 @@ RSpec.describe Rdkafka::Producer do
           partition_key: "test"
         ).wait
 
-        pre_statistics_ttl
+        @pre_statistics_ttl = cached_ttl
 
         # We wait to make sure that statistics are triggered and that there is a refresh
         sleep(1.5)
 
-        post_statistics_ttl
+        @post_statistics_ttl = cached_ttl
       end
 
       it "expect not to update ttl on the partitions count cache via statistics" do
-        expect(pre_statistics_ttl).to eq post_statistics_ttl
+        assert_equal(@post_statistics_ttl, @pre_statistics_ttl)
       end
     end
 
@@ -1409,36 +1447,36 @@ RSpec.describe Rdkafka::Producer do
           payload: "payload headers"
         ).wait
 
-        pre_statistics_ttl
+        @pre_statistics_ttl = cached_ttl
 
         # We wait to make sure that statistics are triggered and that there is a refresh
         sleep(1.5)
 
         # This should not be populated because stats are not in use
-        post_statistics_ttl
+        @post_statistics_ttl = cached_ttl
       end
 
       it "expect not to update ttl on the partitions count cache via anything" do
-        expect(pre_statistics_ttl).to be_nil
-        expect(post_statistics_ttl).to be_nil
+        assert_nil(@pre_statistics_ttl)
+        assert_nil(@post_statistics_ttl)
       end
     end
   end
 
   describe "concurrent first produce to new topics" do
     let(:topics) { Array.new(20) { TestTopics.non_existing } }
-    let(:created) { Hash.new { |hash, key| hash[key] = [] } }
-    let(:destroyed) { [] }
-    let(:lock) { Mutex.new }
-    let(:recording) { { active: true } }
 
     before do
-      created_handles = created
-      destroyed_handles = destroyed
-      counter_lock = lock
-      state = recording
+      @created = Hash.new { |hash, key| hash[key] = [] }
+      @destroyed = []
+      @recording = { active: true }
 
-      # A prepended module cannot be removed, so it records only while this example runs
+      created_handles = @created
+      destroyed_handles = @destroyed
+      counter_lock = Mutex.new
+      state = @recording
+
+      # A prepended module cannot be removed, so it records only while this test runs
       counter = Module.new do
         define_method(:rd_kafka_topic_new) do |inner, topic_name, config|
           super(inner, topic_name, config).tap do |handle|
@@ -1457,11 +1495,15 @@ RSpec.describe Rdkafka::Producer do
       Rdkafka::Bindings.singleton_class.prepend(counter)
     end
 
-    after { recording[:active] = false }
+    after { @recording[:active] = false }
 
     it "creates exactly one topic handle per topic and destroys each on close" do
       start = Queue.new
       errors = Queue.new
+
+      # Memoize the producer and topics before the threads start: `let` is not thread-safe.
+      producer
+      topics
 
       threads = Array.new(16) do
         Thread.new do
@@ -1478,12 +1520,12 @@ RSpec.describe Rdkafka::Producer do
       16.times { start << true }
       threads.each(&:join)
 
-      expect(errors.size).to eq(0)
-      expect(topics.map { |topic_name| created[topic_name].size }).to all(eq(1))
+      assert_equal(0, errors.size)
+      assert_equal([1] * topics.size, topics.map { |topic_name| @created[topic_name].size })
 
       producer.close
 
-      expect(destroyed).to include(*created.values_at(*topics).flatten)
+      assert_empty(@created.values_at(*topics).flatten - @destroyed)
     end
   end
 
@@ -1522,7 +1564,8 @@ RSpec.describe Rdkafka::Producer do
 
         # Should not all be the same partition (especially not all 0)
         unique_partitions = results.values.uniq
-        expect(unique_partitions.size).to be > 1
+
+        assert_operator(unique_partitions.size, :>, 1)
       end
     end
 
@@ -1538,7 +1581,8 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
+
+          assert_operator(report.partition, :>=, 0)
         end
       end
     end
@@ -1553,8 +1597,9 @@ RSpec.describe Rdkafka::Producer do
         )
 
         report = handle.wait(max_wait_timeout_ms: 30_000)
-        expect(report.partition).to be >= 0
-        expect(report.partition).to be < producer.partition_count(topic_25)
+
+        assert_operator(report.partition, :>=, 0)
+        assert_operator(report.partition, :<, producer.partition_count(topic_25))
       end
     end
 
@@ -1569,8 +1614,9 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
-          expect(report.partition).to be < producer.partition_count(topic_25)
+
+          assert_operator(report.partition, :>=, 0)
+          assert_operator(report.partition, :<, producer.partition_count(topic_25))
         end
       end
 
@@ -1586,8 +1632,9 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
-          expect(report.partition).to be < producer.partition_count(topic_25)
+
+          assert_operator(report.partition, :>=, 0)
+          assert_operator(report.partition, :<, producer.partition_count(topic_25))
         end
       end
 
@@ -1603,8 +1650,9 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
-          expect(report.partition).to be < producer.partition_count(topic_25)
+
+          assert_operator(report.partition, :>=, 0)
+          assert_operator(report.partition, :<, producer.partition_count(topic_25))
         end
       end
     end
@@ -1627,7 +1675,8 @@ RSpec.describe Rdkafka::Producer do
 
           # All should go to same partition
           partitions = reports.map(&:partition).uniq
-          expect(partitions.size).to eq(1)
+
+          assert_equal(1, partitions.size)
         end
       end
     end
@@ -1652,8 +1701,8 @@ RSpec.describe Rdkafka::Producer do
 
           # Just ensure they're valid partitions
           partitions.each do |partition|
-            expect(partition).to be >= 0
-            expect(partition).to be < producer.partition_count(topic_25)
+            assert_operator(partition, :>=, 0)
+            assert_operator(partition, :<, producer.partition_count(topic_25))
           end
         end
       end
@@ -1678,7 +1727,7 @@ RSpec.describe Rdkafka::Producer do
 
           # Should distribute across multiple partitions for most partitioners
           # (though some might hash all keys to same partition by chance)
-          expect(partitions.all? { |p| p >= 0 && p < producer.partition_count(topic_25) }).to be true
+          assert(partitions.all? { |p| p >= 0 && p < producer.partition_count(topic_25) })
         end
       end
     end
@@ -1716,10 +1765,10 @@ RSpec.describe Rdkafka::Producer do
         report3 = handle3.wait(max_wait_timeout_ms: 30_000)
 
         # Messages 1 and 2 should go to same partition (both use partition_key)
-        expect(report1.partition).to eq(report2.partition)
+        assert_equal(report2.partition, report1.partition)
 
         # Message 3 should potentially go to different partition (uses regular key)
-        expect(report3.partition).not_to eq(report1.partition)
+        refute_equal(report1.partition, report3.partition)
       end
     end
 
@@ -1735,8 +1784,9 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
-          expect(report.partition).to be < producer.partition_count(topic_25)
+
+          assert_operator(report.partition, :>=, 0)
+          assert_operator(report.partition, :<, producer.partition_count(topic_25))
         end
       end
 
@@ -1750,8 +1800,9 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
-          expect(report.partition).to be < producer.partition_count(topic_25)
+
+          assert_operator(report.partition, :>=, 0)
+          assert_operator(report.partition, :<, producer.partition_count(topic_25))
         end
       end
 
@@ -1765,8 +1816,9 @@ RSpec.describe Rdkafka::Producer do
           )
 
           report = handle.wait(max_wait_timeout_ms: 30_000)
-          expect(report.partition).to be >= 0
-          expect(report.partition).to be < producer.partition_count(topic_25)
+
+          assert_operator(report.partition, :>=, 0)
+          assert_operator(report.partition, :<, producer.partition_count(topic_25))
         end
       end
     end
@@ -1788,14 +1840,14 @@ RSpec.describe Rdkafka::Producer do
           zero_count += 1 if report.partition == 0
         end
 
-        expect(zero_count).to be < all_partitioners.size
+        assert_operator(zero_count, :<, all_partitioners.size)
       end
     end
   end
 
   describe "#events_poll_nb_each" do
     it "does not raise when queue is empty" do
-      expect { producer.events_poll_nb_each { |_| } }.not_to raise_error
+      producer.events_poll_nb_each { |_| }
     end
 
     it "processes delivery callbacks" do
@@ -1813,41 +1865,38 @@ RSpec.describe Rdkafka::Producer do
       # events_poll_nb_each should process any pending callbacks
       producer.events_poll_nb_each { |_| }
 
-      expect(callback_called).to be(true)
+      assert_same(true, callback_called)
     end
 
     it "yields the count after each poll" do
       counts = []
       # Stub to return events, then zero
-      call_count = 0
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_poll_nb) do
-        call_count += 1
-        (call_count <= 2) ? 1 : 0
-      end
+      Rdkafka::Bindings.stubs(:rd_kafka_poll_nb).returns(1, 1, 0)
 
       producer.events_poll_nb_each { |count| counts << count }
 
-      expect(counts).to eq([1, 1])
+      assert_equal([1, 1], counts)
     end
 
     it "stops when block returns :stop" do
       iterations = 0
       # Stub to always return events
-      allow(Rdkafka::Bindings).to receive(:rd_kafka_poll_nb).and_return(1)
+      Rdkafka::Bindings.stubs(:rd_kafka_poll_nb).returns(1)
 
       producer.events_poll_nb_each do |_count|
         iterations += 1
         :stop if iterations >= 3
       end
 
-      expect(iterations).to eq(3)
+      assert_equal(3, iterations)
     end
 
     context "when producer is closed" do
       before { producer.close }
 
       it "raises ClosedProducerError" do
-        expect { producer.events_poll_nb_each { |_| } }.to raise_error(Rdkafka::ClosedProducerError, /events_poll_nb_each/)
+        error = assert_raises(Rdkafka::ClosedProducerError) { producer.events_poll_nb_each { |_| } }
+        assert_match(/events_poll_nb_each/, error.message)
       end
     end
   end
@@ -1857,14 +1906,14 @@ RSpec.describe Rdkafka::Producer do
 
     it "enables IO events on producer queue" do
       signal_r, signal_w = IO.pipe
-      expect { producer.enable_queue_io_events(signal_w.fileno) }.not_to raise_error
+      producer.enable_queue_io_events(signal_w.fileno)
       signal_r.close
       signal_w.close
     end
 
     it "enables IO events on background queue" do
       signal_r, signal_w = IO.pipe
-      expect { producer.enable_background_queue_io_events(signal_w.fileno) }.not_to raise_error
+      producer.enable_background_queue_io_events(signal_w.fileno)
       signal_r.close
       signal_w.close
     end
@@ -1874,14 +1923,14 @@ RSpec.describe Rdkafka::Producer do
 
       it "raises ClosedInnerError when enabling queue_io_events" do
         signal_r, signal_w = IO.pipe
-        expect { producer.enable_queue_io_events(signal_w.fileno) }.to raise_error(Rdkafka::ClosedInnerError)
+        assert_raises(Rdkafka::ClosedInnerError) { producer.enable_queue_io_events(signal_w.fileno) }
         signal_r.close
         signal_w.close
       end
 
       it "raises ClosedInnerError when enabling background_queue_io_events" do
         signal_r, signal_w = IO.pipe
-        expect { producer.enable_background_queue_io_events(signal_w.fileno) }.to raise_error(Rdkafka::ClosedInnerError)
+        assert_raises(Rdkafka::ClosedInnerError) { producer.enable_background_queue_io_events(signal_w.fileno) }
         signal_r.close
         signal_w.close
       end
