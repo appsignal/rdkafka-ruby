@@ -745,11 +745,11 @@ describe Rdkafka::Consumer do
 
     context "when another thread closes the consumer at the same time" do
       let(:late_closer) { [] }
+      let(:close_state) { { active: true, consumer_closes: 0 } }
 
       # Prepended modules cannot be removed, so they act only while this test runs
       before do
-        @state = { active: true, consumer_closes: 0 }
-        state = @state
+        state = close_state
         closers = late_closer
         current_consumer = consumer
 
@@ -786,13 +786,13 @@ describe Rdkafka::Consumer do
         Rdkafka::NativeKafka.prepend(late_closer_wait)
       end
 
-      after { @state[:active] = false }
+      after { close_state[:active] = false }
 
       it "closes the native consumer once and returns from both calls with the consumer closed" do
         assert_nil(consumer.close)
         assert_equal([nil, true], late_closer.first.value)
         assert_same(true, consumer.closed?)
-        assert_equal(1, @state[:consumer_closes])
+        assert_equal(1, close_state[:consumer_closes])
       end
     end
 
