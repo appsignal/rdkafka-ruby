@@ -480,7 +480,7 @@ describe Rdkafka::Consumer do
   end
 
   describe ".finalizer" do
-    let(:native_kafka) { stub("native_kafka") }
+    let(:native_kafka) { stub("native_kafka").responds_like_instance_of(Rdkafka::NativeKafka) }
     let(:inner) { FFI::MemoryPointer.new(:int) }
     # The shared `after` would build real clients while the bindings below are stubbed (their
     # main queue would not be destroyed and the stubbed close would report errors), so it gets
