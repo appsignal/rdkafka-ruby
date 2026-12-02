@@ -9,7 +9,7 @@ describe Rdkafka::Bindings do
 
   describe "glibc error handling" do
     it "raises LibraryLoadError when librdkafka needs a newer glibc" do
-      fixture = File.expand_path("../../../spec/fixtures/glibc_load_error.rb", __dir__)
+      fixture = File.expand_path("../../fixtures/glibc_load_error.rb", __dir__)
       output = IO.popen([RbConfig.ruby, "-Ilib", fixture], err: [:child, :out], &:read)
 
       assert_predicate($?, :success?, output)

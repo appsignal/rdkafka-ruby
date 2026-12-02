@@ -36,11 +36,13 @@ require "timeout"
 require "securerandom"
 require "digest"
 
-require_relative "../spec/support/kafka_config_helpers"
-require_relative "../spec/support/kafka_wait_helpers"
-require_relative "../spec/support/native_client_helpers"
-require_relative "../spec/support/admin_topic_auto_wait"
-require_relative "../spec/support/test_topics"
+require_relative "support/kafka_config_helpers"
+require_relative "support/kafka_wait_helpers"
+require_relative "support/native_client_helpers"
+require_relative "support/admin_topic_auto_wait"
+require_relative "support/test_topics"
+require_relative "support/pointer_matchers"
+require_relative "support/stub_const_helper"
 
 admin = KafkaConfigHelpers.rdkafka_config.admin
 {
@@ -60,6 +62,8 @@ class Minitest::Spec
   include KafkaConfigHelpers
   include KafkaWaitHelpers
   include NativeClientHelpers
+  include PointerMatchers
+  include StubConstHelper
 
   class << self
     alias_method :context, :describe
@@ -103,6 +107,8 @@ class Minitest::Spec
   # clients that own the handles have already been closed and only genuinely-orphaned handles
   # remain.
   def after_teardown
+    StubConstHelper.cleanup!
+
     registry = Rdkafka::AbstractHandle::REGISTRY
 
     # Async delivery/background callbacks may not have fired yet; give them a brief moment.
