@@ -19,22 +19,11 @@
 #   right after it
 
 require_relative "support/mock_cluster"
+require_relative "support/blocked_waiter"
 
 TOPIC = "it-consumer-close-in-flight-#{rand(1_000_000)}"
 DELAY_MS = 10_000
 WAIT_MS = 2_000
-
-def in_flight?(cluster)
-  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
-
-  while Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
-    return true unless cluster.request_timestamps(:list_offsets).empty?
-
-    sleep(0.05)
-  end
-
-  false
-end
 
 MockCluster.run do |cluster|
   cluster.create_topic(TOPIC, 1)
@@ -46,24 +35,10 @@ MockCluster.run do |cluster|
   begin
     handle = consumer.list_offsets({ TOPIC => [{ partition: 0, offset: :latest }] })
 
-    exit(1) unless in_flight?(cluster)
+    exit(1) unless cluster.wait_for_request(:list_offsets)
 
-    waiter = Thread.new do
-      handle.wait(max_wait_timeout_ms: nil)
-      :resolved
-    rescue Rdkafka::RdkafkaError => e
-      e.code
-    end
-
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
-
-    until waiter.status == "sleep" || !waiter.alive?
-      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-      sleep(0.01)
-    end
-
-    exit(1) unless waiter.status == "sleep"
+    waiter = BlockedWaiter.start(handle)
+    exit(1) unless waiter
 
     consumer.close
 

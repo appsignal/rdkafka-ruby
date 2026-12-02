@@ -1417,7 +1417,6 @@ describe Rdkafka::Consumer do
     end
 
     context "when the request is never resolved" do
-      # Stubbed, the request never reaches librdkafka, so only `#close` can resolve the handle
       before { Rdkafka::Bindings.stubs(:rd_kafka_ListOffsets) }
 
       it "fails its handle with destroy on close" do
