@@ -32,10 +32,12 @@ module Rdkafka
       # Set under the native access lock once `rd_kafka_consumer_close` ran
       @consumer_closed = false
       setup_handle_tracking
-      # Set lazily, assigned here so that every consumer has the same object shape
+      # Set lazily, assigned here so that the lazy setters do not add object shapes
       @name = nil
       @isolation_level = nil
       @consumer_queue = nil
+      @batch_buffer = nil
+      @batch_buffer_size = nil
 
       # Makes sure the consumer is closed (consumer queue destroyed and native client destroyed)
       # before it gets GCed by Ruby.
