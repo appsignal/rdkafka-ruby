@@ -2407,9 +2407,8 @@ describe Rdkafka::Consumer do
       # `let` is not thread-safe, so the producer is built before the thread uses it
       producer
 
-      # Producer thread - sends a fixed number of messages, one per second. Each one is scheduled
-      # against the start time, so a slow delivery on a loaded runner delays the next send instead
-      # of reducing how many messages fit into the 60 seconds
+      # A fixed count, so a slow delivery on a loaded runner cannot lower the total. Sends are
+      # paced against the start time to keep production spread over the 60 seconds
       @producer_thread = Thread.new do
         messages_count.times do |counter|
           break if @stop_producing
@@ -2426,9 +2425,9 @@ describe Rdkafka::Consumer do
         end
       end
 
-      # Consumer loop. Keep polling until every produced message is consumed. Bounded well above
-      # 60s so a genuinely broken consumer still fails instead of hanging.
-      drain_deadline = start_time + 120
+      # Bounded above 60s so a broken consumer fails instead of hanging, and below the 90s test
+      # timeout so it fails on the assertion
+      drain_deadline = start_time + 80
       while messages_consumed < messages_count && Time.now < drain_deadline
         message = consumer.poll(1000)
         next unless message

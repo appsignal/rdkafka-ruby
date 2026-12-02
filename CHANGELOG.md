@@ -24,7 +24,6 @@
 - [Maintenance] Publish with Sigstore attestations again. 0.31.0 was published without them because signing failed in the release workflows.
 - [Maintenance] Stop a gem's push when its signing fails, instead of publishing that gem without a Sigstore attestation.
 - [Maintenance] Run CI on Ruby `4.1.0-preview1`.
-- [Maintenance] Stabilize the flaky `Consumer` "consumes messages continuously for 60 seconds" test on loaded runners: produce a fixed number of messages paced against the start time and consume all of them.
 - [Fix] Create one topic handle per topic when many threads produce to a new topic at once. On JRuby this race leaked topic handles and could crash with a segfault; `produce` now raises `TopicHandleCreationError` instead of passing a missing handle to librdkafka.
 - [Fix] Stop `Consumer#store_offset` and other calls that pass partition metadata from raising `NoMethodError` on JRuby.
 - [Fix] Raise `Rdkafka::LibraryLoadError` with the glibc upgrade hint instead of `NameError` when the precompiled librdkafka needs a newer glibc.
