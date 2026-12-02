@@ -9,6 +9,7 @@
 - [Enhancement] Bump the bundled zlib to `1.4`.
 - [Enhancement] Bump the bundled MIT Kerberos (krb5) to `1.22.3` for security fixes.
 - [Enhancement] Bump the bundled zstd to `1.6.0` for a security fix (CVE-2026-124851).
+- [Enhancement] Bump the bundled OpenSSL to `3.5.10` (LTS) for its security fixes.
 - [Enhancement] Build the bundled zlib with `-O2` in the glibc precompiled gems for faster gzip compression and decompression.
 - [Enhancement] Keep `partition_key` produces working during a cluster outage once the topic partition count is known, instead of raising.
 - [Enhancement] Make `Producer#produce` use about 13% less CPU per call.
