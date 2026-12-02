@@ -9,10 +9,10 @@ module BlockedWaiter
     # Starts a thread that waits on the handle with no timeout, and returns it once it blocks
     #
     # @param handle [Rdkafka::AbstractHandle] handle to wait on
-    # @param timeout_s [Numeric] how long the thread has to block
+    # @param timeout_in_seconds [Numeric] how long the thread has to block
     # @return [Thread, nil] the blocked thread, whose value is `:resolved` or the code of the
     #   `Rdkafka::RdkafkaError` that `wait` raised; nil when it did not block in time
-    def start(handle, timeout_s: 5)
+    def start(handle, timeout_in_seconds: 5)
       waiter = Thread.new do
         handle.wait(max_wait_timeout_ms: nil)
         :resolved
@@ -20,7 +20,7 @@ module BlockedWaiter
         e.code
       end
 
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout_s
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout_in_seconds
 
       until waiter.status == "sleep" || !waiter.alive?
         break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
