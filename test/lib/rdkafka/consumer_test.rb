@@ -2398,7 +2398,6 @@ describe Rdkafka::Consumer do
     end
 
     it "consumes messages continuously for 60 seconds" do
-      test_start_time = Time.now
       consumer.subscribe(topic)
       wait_for_assignment(consumer)
 
@@ -2426,9 +2425,8 @@ describe Rdkafka::Consumer do
         end
       end
 
-      # Bounded above 60s so a broken consumer fails instead of hanging, and below the 90s test
-      # timeout so it fails on the assertion
-      drain_deadline = test_start_time + 80
+      # Bounded above 60s so a broken consumer fails instead of hanging
+      drain_deadline = start_time + 80
       while messages_consumed < messages_count && Time.now < drain_deadline
         message = consumer.poll(1000)
         next unless message
