@@ -1415,6 +1415,32 @@ describe Rdkafka::Consumer do
 
       assert_equal(1, report.offsets.first[:offset])
     end
+
+    context "when the request is never resolved" do
+      before { Rdkafka::Bindings.stubs(:rd_kafka_ListOffsets) }
+
+      it "fails its handle with destroy on close" do
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        consumer.close
+
+        error = assert_raises(Rdkafka::RdkafkaError) { handle.wait(max_wait_timeout_ms: 2_000) }
+        assert_equal(:destroy, error.code)
+      end
+    end
+
+    context "when the request was resolved but not waited for" do
+      it "keeps its result on close" do
+        producer.produce(topic: topic, payload: "p0a", partition: 0).wait
+
+        handle = consumer.list_offsets({ topic => [{ partition: 0, offset: :latest }] })
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
+        sleep(0.01) while handle.pending? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+        consumer.close
+
+        assert_equal(1, handle.wait(max_wait_timeout_ms: 2_000).offsets.first[:offset])
+      end
+    end
   end
 
   describe "#cluster_id" do
